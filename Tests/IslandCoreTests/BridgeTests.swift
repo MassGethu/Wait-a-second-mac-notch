@@ -117,3 +117,15 @@ import Testing
         #expect(frames == [IslandCommand.extend.json])
     }
 }
+
+
+@Test func decodesCombinedActivityAndScopesSharedCommands() throws {
+    let payload = Data(#"{"v":1,"type":"SYNC_STATS","summary":{"focusMs":300000,"attempts":2,"redirects":1,"reels":4,"shorts":0,"devices":[{"source":"android","dates":["2026-11-12"],"attempts":2,"redirects":1,"reels":4,"shorts":0,"permissionMissing":false,"screenMs":420000,"apps":[{"name":"App","ms":420000,"opens":2}]}]}}"#.utf8)
+    guard case .combinedStats(let summary)? = IslandMessage.decode(payload) else { Issue.record("Expected combined activity"); return }
+    #expect(summary?.focusMs == 300_000)
+    #expect(summary?.devices.first?.apps.first?.opens == 2)
+    #expect(IslandMessage.decode(Data(#"{"v":1,"type":"REQUEST_MAC_ACTIVITY"}"#.utf8)) == .requestMacActivity)
+    #expect(IslandMessage.decode(Data(#"{"v":1,"type":"SYNC_STATS","summary":null}"#.utf8)) == .combinedStats(nil))
+    let command = try #require(JSONSerialization.jsonObject(with: IslandCommand.extend.json(sessionID: "session-a")) as? [String: Any])
+    #expect(command["sessionId"] as? String == "session-a")
+}

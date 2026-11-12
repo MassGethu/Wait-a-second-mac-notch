@@ -36,13 +36,13 @@ private enum Palette {
 struct StatsView: View {
     let model: StatsModel
     @State private var tab = Tab.statistics
-    enum Tab: String, CaseIterable { case statistics = "Statistics", insights = "Insights" }
+    enum Tab: String, CaseIterable { case statistics = "Statistics", insights = "Insights", combined = "Combined" }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Picker("", selection: $tab) { ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
-                    .pickerStyle(.segmented).labelsHidden().frame(width: 240)
+                Picker("", selection: $tab) { ForEach(Tab.allCases.filter { $0 != .combined || model.combined != nil }, id: \.self) { Text($0.rawValue).tag($0) } }
+                    .pickerStyle(.segmented).labelsHidden().frame(width: model.combined == nil ? 240 : 340)
                 Spacer()
                 if let updated = model.updated {
                     Text("Updated \(updated.formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(Palette.secondary)
@@ -53,6 +53,7 @@ struct StatsView: View {
             .padding(.horizontal, 24).padding(.top, 36).padding(.bottom, 12)
             ScrollView { StatsPage(model: model, tab: tab) }
         }
+        .onChange(of: model.combined == nil) { _, missing in if missing && tab == .combined { tab = .statistics } }
         .frame(minWidth: 640, minHeight: 560)
         .background(Palette.background)
         .foregroundStyle(.white)
@@ -66,11 +67,50 @@ struct StatsPage: View {
     let tab: StatsView.Tab
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if tab == .statistics { StatisticsTab(model: model) } else { InsightsTab(model: model) }
-            Text("Worked out on this Mac. Screen time records app names and times only, never window titles or content.")
-                .font(.caption).foregroundStyle(Palette.secondary.opacity(0.8)).padding(.top, 4)
+            switch tab {
+            case .statistics: StatisticsTab(model: model)
+            case .insights: InsightsTab(model: model)
+            case .combined:
+                if let stats = model.combined { CombinedTab(stats: stats) }
+                else { Text("Combined activity is unavailable.") }
+            }
         }
         .padding(.horizontal, 24).padding(.bottom, 24)
+    }
+}
+
+private struct CombinedTab: View {
+    let stats: CombinedStats
+
+    var body: some View {
+        Card {
+            Text("Combined activity · Last 30 days").font(.headline)
+            Text("\(stats.focusMs / 60_000) min focus · \(stats.attempts) attempts · \(stats.redirects) redirects")
+            Text("\(stats.reels) Reels · \(stats.shorts) Shorts").foregroundStyle(Palette.secondary)
+        }
+        ForEach(stats.devices, id: \.source) { device in
+            Card {
+                let name = ["android": "Android", "chrome": "Chrome", "mac": "Mac"][device.source] ?? device.source
+                Text("\(name) · \(device.dates.count) of 30 days available").font(.headline)
+                if device.dates.isEmpty {
+                    Text("Activity unavailable.").foregroundStyle(Palette.secondary)
+                } else {
+                    Text("\(device.attempts) attempts · \(device.redirects) redirects · \(device.reels) Reels · \(device.shorts) Shorts")
+                        .foregroundStyle(Palette.secondary)
+                }
+                if device.permissionMissing { Text("Android Usage Access is off.").foregroundStyle(Palette.amber) }
+                if let screenMs = device.screenMs {
+                    Text("\(screenMs / 60_000) min screen time").font(.headline)
+                    ForEach(device.apps, id: \.name) { app in
+                        HStack {
+                            Text(app.name)
+                            Spacer()
+                            Text("\(app.ms / 60_000) min · \(app.opens) opens").foregroundStyle(Palette.secondary)
+                        }
+                    }
+                } else if device.source != "chrome" { Text("Screen time unavailable.").foregroundStyle(Palette.secondary) }
+            }
+        }
     }
 }
 

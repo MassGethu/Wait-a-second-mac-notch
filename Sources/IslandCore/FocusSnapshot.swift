@@ -11,6 +11,7 @@ public enum FocusMode: String, Sendable, Codable {
 /// Sessions can't be paused; `accumulatedPausedTime` is non-zero only for a session an older
 /// extension version had paused before it was resumed on update.
 public struct FocusSnapshot: Equatable, Sendable, Codable {
+    public var id: String?
     public var topic: String
     public var mode: FocusMode
     public var plannedDurationMinutes: Double
@@ -18,7 +19,8 @@ public struct FocusSnapshot: Equatable, Sendable, Codable {
     public var accumulatedPausedTime: Int64
 
     public init(topic: String, mode: FocusMode, plannedDurationMinutes: Double,
-                startTimestamp: Int64, accumulatedPausedTime: Int64 = 0) {
+                startTimestamp: Int64, accumulatedPausedTime: Int64 = 0, id: String? = nil) {
+        self.id = id
         self.topic = topic
         self.mode = mode
         self.plannedDurationMinutes = plannedDurationMinutes

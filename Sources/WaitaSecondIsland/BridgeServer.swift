@@ -30,10 +30,13 @@ final class BridgeServer: @unchecked Sendable {
         source.resume()
     }
 
-    func send(_ command: IslandCommand) {
+    func send(_ command: IslandCommand) { sendPayload(command.json) }
+
+    func sendPayload(_ payload: Data) {
+        guard payload.count <= Frame.maxSize else { return }
         queue.async { [weak self] in
             guard let self, let fd = self.client?.fd else { return }
-            if !UnixSocket.writeAll(fd, Frame.encode(command.json)) { self.dropClient() }
+            if !UnixSocket.writeAll(fd, Frame.encode(payload)) { self.dropClient() }
         }
     }
 

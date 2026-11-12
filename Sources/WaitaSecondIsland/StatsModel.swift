@@ -8,11 +8,15 @@ import SwiftUI
 @MainActor @Observable
 final class StatsModel {
     private(set) var stats: IslandStats?
+    private(set) var combined: CombinedStats?
     private(set) var mac: [String: MacDay] = [:]
     private(set) var updated: Date?
     /// On every (re)connect, ask for fresh stats so the window never shows an empty browser section.
     var connected = false {
-        didSet { if connected && !oldValue { send(.getStats) } }
+        didSet {
+            if connected && !oldValue { send(.getStats) }
+            if !connected { combined = nil }
+        }
     }
 
     let days = Days()
@@ -30,6 +34,8 @@ final class StatsModel {
         if connected { send(.getStats) }
         recompute()
     }
+
+    func receiveCombined(_ stats: CombinedStats?) { combined = stats }
 
     func receive(_ stats: IslandStats) {
         self.stats = stats
@@ -82,7 +88,7 @@ final class StatsWindowController {
 
     /// Development aid (`--render-stats <folder>`): saves each tab, unscrolled, as a PNG.
     func render(to folder: URL) {
-        for tab in StatsView.Tab.allCases {
+        for tab in StatsView.Tab.allCases where tab != .combined || model.combined != nil {
             let page = StatsPage(model: model, tab: tab).frame(width: 760).padding(.top, 24)
                 .background(Color(red: 0.055, green: 0.063, blue: 0.125)).foregroundStyle(.white).environment(\.colorScheme, .dark)
             let renderer = ImageRenderer(content: page)

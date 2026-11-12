@@ -105,10 +105,16 @@ public struct IslandSnapshot: Decodable, Equatable, Sendable {
 public enum IslandMessage: Equatable, Sendable {
     case snapshot(IslandSnapshot)
     case stats(IslandStats)
+    case requestMacActivity
+    case combinedStats(CombinedStats?)
 
     public static func decode(_ data: Data) -> IslandMessage? {
         if let s = IslandSnapshot.decode(data) { return .snapshot(s) }
         if let s = IslandStats.decode(data) { return .stats(s) }
+        if let sync = try? JSONDecoder().decode(SyncBridgeEnvelope.self, from: data), sync.v == Bridge.protocolVersion {
+            if sync.type == "REQUEST_MAC_ACTIVITY" { return .requestMacActivity }
+            if sync.type == "SYNC_STATS" { return .combinedStats(sync.summary) }
+        }
         return nil
     }
 }
@@ -129,6 +135,12 @@ public enum IslandCommand: String, Sendable, CaseIterable {
     public var json: Data {
         // Fixed keys and enum values: no escaping needed.
         Data(#"{"v":\#(Bridge.protocolVersion),"type":"COMMAND","command":"\#(rawValue)"}"#.utf8)
+    }
+
+    public func json(sessionID: String?) -> Data {
+        guard let sessionID, [.end, .extend, .skipScheduled].contains(self) else { return json }
+        return (try? JSONSerialization.data(withJSONObject: ["v": Bridge.protocolVersion, "type": "COMMAND",
+                "command": rawValue, "sessionId": sessionID])) ?? json
     }
 }
 

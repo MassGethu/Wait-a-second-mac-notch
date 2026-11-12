@@ -35,6 +35,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     // Log the state only, never the goal text.
                     NSLog("[island] snapshot: session=%@ mode=%@", snapshot.session == nil ? "none" : "active", snapshot.session?.mode.rawValue ?? "-")
                     Task { @MainActor in model.apply(snapshot) }
+                case .requestMacActivity:
+                    Task { @MainActor in self?.sendMacActivity() }
+                case .combinedStats(let summary):
+                    Task { @MainActor in self?.stats.receiveCombined(summary) }
                 case .stats(let stats):
                     NSLog("[island] stats: %ld days", stats.days.count)
                     Task { @MainActor in
@@ -53,8 +57,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } catch {
             NSLog("[island] could not open the bridge socket: \(error)")
         }
-        model.send = { [weak server] command in server?.send(command) }
+        model.send = { [weak server, weak model] command in server?.sendPayload(command.json(sessionID: model?.session?.id)) }
         bridge = server
+    }
+
+    private func sendMacActivity() {
+        let days = Days()
+        let dates = days.range(ending: days.key(Date()), count: 30)
+        let usage = recorder.days(focus: [])
+        for (index, date) in dates.enumerated() {
+            let rows: [[String: Any]] = usage[date].map { value in
+                let apps = value.apps.sorted { $0.key < $1.key }.map { id, app -> [String: Any] in
+                    ["name": recorder.name(id), "ms": app.foregroundMs, "opens": app.opens]
+                }
+                return [["source": "mac", "day": date, "focus": [], "attempts": 0, "redirects": 0,
+                         "reels": 0, "shorts": 0, "usage": ["available": true, "totalMs": value.totalMs, "apps": apps]]]
+            } ?? []
+            let complete = index == dates.count - 1
+            guard !rows.isEmpty || complete else { continue }
+            let message: [String: Any] = ["v": Bridge.protocolVersion, "type": "MAC_ACTIVITY", "days": rows, "complete": complete]
+            if let payload = try? JSONSerialization.data(withJSONObject: message) { bridge?.sendPayload(payload) }
+        }
     }
 
     private func installStatusItem() {
