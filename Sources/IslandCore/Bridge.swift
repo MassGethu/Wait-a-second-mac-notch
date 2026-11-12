@@ -29,6 +29,14 @@ public struct IslandSnapshot: Decodable, Equatable, Sendable {
     /// The opt-in Reels/Shorts counter is on. Nil from older extensions (treated as unknown: no button).
     public var trackingEnabled: Bool?
     public var doomscroll: Doomscroll?
+    /// A messaging check-in waiting in a visible Chrome tab (nil: none, or an older extension).
+    public var dmCheckin: DmCheckin?
+
+    /// Minutes only: the extension never sends message content, conversation or tab identifiers.
+    public struct DmCheckin: Decodable, Equatable, Sendable {
+        public var minutes: Int
+        public init(minutes: Int) { self.minutes = minutes }
+    }
 
     /// Decodes a snapshot, or nil for any other message / protocol version.
     public static func decode(_ data: Data) -> IslandSnapshot? {
@@ -40,10 +48,12 @@ public struct IslandSnapshot: Decodable, Equatable, Sendable {
 
 /// Island → extension. The extension decides what is allowed (e.g. Strict End opens the popup).
 public enum IslandCommand: String, Sendable, CaseIterable {
-    case pause = "PAUSE", resume = "RESUME", end = "END", extend = "EXTEND"
+    case end = "END", extend = "EXTEND"
     case quickStart = "QUICK_START", openPopup = "OPEN_POPUP", getSnapshot = "GET_SNAPSHOT"
     /// Turns the Reels/Shorts counter on. There is deliberately no "off" command: that stays in the popup.
     case enableTracking = "ENABLE_TRACKING"
+    /// Answer the pending messaging check-in, like its in-page buttons: Work adds ten minutes, Return leaves DMs.
+    case dmWork = "DM_WORK", dmReturn = "DM_RETURN"
 
     public var json: Data {
         // Fixed keys and enum values: no escaping needed.

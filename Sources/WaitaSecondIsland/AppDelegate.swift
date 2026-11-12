@@ -21,7 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let server = BridgeServer(
             onSnapshot: { snapshot in
                 // Log the state only, never the goal text.
-                NSLog("[island] snapshot: session=%@ mode=%@", snapshot.session?.status.rawValue ?? "none", snapshot.session?.mode.rawValue ?? "-")
+                NSLog("[island] snapshot: session=%@ mode=%@", snapshot.session == nil ? "none" : "active", snapshot.session?.mode.rawValue ?? "-")
                 Task { @MainActor in model.apply(snapshot) }
             },
             onConnected: { connected in Task { @MainActor in model.connected = connected } })
@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle: "Demo: +1 reel", action: #selector(demoPlusOne), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Demo: stop scrolling", action: #selector(demoStopScrolling), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Demo: messaging check-in", action: #selector(demoCheckin), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Wait a Second Island", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
@@ -48,4 +49,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func demoPlusOne() { model.demoNextVideo() }
     @objc private func demoStopScrolling() { model.stopDemoScrolling() }
+    @objc private func demoCheckin() { model.demoCheckin() }
 }

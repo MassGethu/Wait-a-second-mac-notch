@@ -6,30 +6,22 @@ import Testing
     let start: Int64 = 1_000_000
 
     @Test func freshSessionShowsFullDuration() {
-        let s = FocusSnapshot(topic: "Study DBMS", mode: .light, status: .active, plannedDurationMinutes: 25, startTimestamp: start)
+        let s = FocusSnapshot(topic: "Study DBMS", mode: .light, plannedDurationMinutes: 25, startTimestamp: start)
         #expect(s.remainingMs(at: start) == 25 * 60_000)
         #expect(Clock.countdown(ms: s.remainingMs(at: start)) == "25:00")
         #expect(Clock.countdown(ms: s.remainingMs(at: start + 1)) == "25:00") // rounds up
         #expect(Clock.countdown(ms: s.remainingMs(at: start + 1000)) == "24:59")
     }
 
-    @Test func pausedTimeIsNotCounted() {
-        // Ran 10 min, paused 5 min earlier, resumed, then 2 more minutes.
-        let s = FocusSnapshot(topic: "x", mode: .strict, status: .active, plannedDurationMinutes: 25,
+    @Test func legacyPausedTimeIsNotCounted() {
+        // A session an older extension had paused for 5 min, resumed on update: 17 min in, 12 of them focus.
+        let s = FocusSnapshot(topic: "x", mode: .strict, plannedDurationMinutes: 25,
                               startTimestamp: start, accumulatedPausedTime: 5 * 60_000)
         #expect(s.remainingMs(at: start + 17 * 60_000) == 13 * 60_000)
     }
 
-    @Test func pausedSessionFreezes() {
-        let pauseAt = start + 10 * 60_000
-        let s = FocusSnapshot(topic: "x", mode: .light, status: .paused, plannedDurationMinutes: 25,
-                              startTimestamp: start, pauseTimestamp: pauseAt)
-        #expect(s.remainingMs(at: pauseAt) == 15 * 60_000)
-        #expect(s.remainingMs(at: pauseAt + 3_600_000) == 15 * 60_000)
-    }
-
     @Test func neverNegative() {
-        let s = FocusSnapshot(topic: "x", mode: .light, status: .active, plannedDurationMinutes: 1, startTimestamp: start)
+        let s = FocusSnapshot(topic: "x", mode: .light, plannedDurationMinutes: 1, startTimestamp: start)
         #expect(s.remainingMs(at: start + 10 * 60_000) == 0)
         #expect(Clock.countdown(ms: 0) == "0:00")
     }

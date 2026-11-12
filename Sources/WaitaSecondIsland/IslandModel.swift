@@ -13,6 +13,8 @@ final class IslandModel {
     private(set) var doomscroll: Doomscroll?
     /// The extension's opt-in Reels/Shorts counter is on (nil: unknown, e.g. an older extension).
     var trackingEnabled: Bool?
+    /// A messaging check-in is due: the island opens on its own until it is answered or you leave DMs.
+    var dmCheckin: IslandSnapshot.DmCheckin?
     /// The native-messaging host is connected (Chrome is running with the extension).
     var connected = false
 
@@ -36,12 +38,20 @@ final class IslandModel {
 
     static let wingPadding: CGFloat = 14
     static let controlsHeight: CGFloat = 40
+    /// The check-in's question line plus its two buttons.
+    static let checkinHeight: CGFloat = 66
 
     /// Offer the counter's switch on hover while it is off, so the island isn't silently empty on Reels/Shorts.
     var offersTracking: Bool { connected && trackingEnabled == false }
 
-    /// Height of the hover area below the notch: the controls row, plus the tracking row when offered.
-    var controlsAreaHeight: CGFloat { Self.controlsHeight * (offersTracking ? 2 : 1) }
+    /// The rows below the notch are open: on hover, and on their own for a check-in.
+    var rowsShown: Bool { hovered || dmCheckin != nil }
+
+    /// Height of the rows below the notch. A check-in replaces the controls until it's answered.
+    var controlsAreaHeight: CGFloat {
+        if dmCheckin != nil { return Self.checkinHeight }
+        return Self.controlsHeight * (offersTracking ? 2 : 1)
+    }
 
     /// The doomscroll view replaces the focus view while a Reels/Shorts viewer is on screen (Android).
     func scrolling(at now: Date) -> Doomscroll? {
@@ -50,10 +60,10 @@ final class IslandModel {
     }
 
     /// Something to show beside the notch. With nothing, the pill is just the notch (invisible on the bezel).
-    var hasContent: Bool { doomscroll?.since != nil || session != nil }
+    var hasContent: Bool { doomscroll?.since != nil || session != nil || dmCheckin != nil }
 
     var wingWidth: CGFloat {
-        if expanded || hovered { return 132 }
+        if expanded || rowsShown { return 132 }
         return hasContent ? 96 : 0
     }
 
@@ -69,6 +79,7 @@ final class IslandModel {
         quickStart = snapshot.quickStart
         quietUntil = snapshot.quietUntil
         trackingEnabled = snapshot.trackingEnabled
+        dmCheckin = snapshot.dmCheckin
         setDoomscroll(snapshot.doomscroll)
     }
 
@@ -119,6 +130,11 @@ final class IslandModel {
                 try? await Task.sleep(for: .seconds(6))
             }
         }
+    }
+
+    /// Shows a check-in locally; its buttons only clear it (no extension involved).
+    func demoCheckin() {
+        dmCheckin = dmCheckin == nil ? .init(minutes: 10) : nil
     }
 
     func stopDemoScrolling() {

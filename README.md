@@ -70,8 +70,8 @@ Status labels: **VERIFIED ON MAC** means run and checked on the MacBook Air (Mac
 
 | Feature | Status |
 |---|---|
-| SwiftPM project, `.app` bundling, ad-hoc signing; builds with Xcode 27.2 or Command Line Tools | VERIFIED ON MAC (builds, signs, launches with both; 13 tests pass via `swift test` and `xcodebuild test`) |
-| Countdown maths from timestamps (pause-aware, never negative, rounds up) | UNIT-TESTED |
+| SwiftPM project, `.app` bundling, ad-hoc signing; builds with Xcode 27.2 or Command Line Tools | VERIFIED ON MAC (builds, signs, launches with both; 18 tests pass via `swift test` (13 at first) and `xcodebuild test`) |
+| Countdown maths from timestamps (never negative, rounds up; excludes paused time a session from an older version already has) | UNIT-TESTED |
 | Notch geometry from `safeAreaInsets` / auxiliary top areas; no-notch fallback | UNIT-TESTED; window centred on the notch on this Mac (checked with `CGWindowListCopyWindowInfo`) |
 | Island visuals: resting pill, fake countdown, "+1" pop, 2.6 s expand to today's total | VERIFIED ON MAC (demo data; confirmed by the user on 10 Nov) |
 | Real doomscroll island: stretch count and time, "+1" only for a later video in the same stretch on screen (`PlusOneDetector`), today's total; live time stops if Chrome stops confirming for 15 s | VERIFIED ON MAC with Instagram Reels (confirmed by the user on 12 Nov: "counted right"); YouTube Shorts NOT VERIFIED |
@@ -80,10 +80,12 @@ Status labels: **VERIFIED ON MAC** means run and checked on the MacBook Air (Mac
 | Bridge contract (`IslandCore/Bridge.swift`): snapshot decoding, commands, Chrome's 4-byte framing | UNIT-TESTED |
 | Unix socket in an owner-only (0700) folder, with a same-user peer check | UNIT-TESTED |
 | `island-host` relay launched by Chrome; launches the app if it isn't running | VERIFIED ON MAC with a fake-Chrome script (app launched in 3.8 s, snapshot received, host exits when Chrome closes the port); rechecked with the Xcode build on 12 Nov |
-| Hover controls: Pause/Resume, +5 min, End (Strict: "End in Chrome…" opens the popup), quick Start | VERIFIED ON MAC with the live extension (confirmed by the user on 12 Nov) |
+| Hover controls: +5 min, End (Strict: "End in Chrome…" opens the popup), quick Start | VERIFIED ON MAC with the live extension (confirmed by the user on 12 Nov) |
+| No pausing: sessions can't be paused from the island or the extension (removed 12 Nov at the user's request); the Pause/Resume button and commands are gone | UNIT-TESTED; layout VERIFIED ON MAC with a fake-Chrome snapshot (12 Nov) |
 | Live Chrome ↔ island connection | VERIFIED ON MAC (confirmed by the user on 12 Nov) |
 | Doomscroll model in the extension (videos, 20 s stretches) | UNIT-TESTED; VERIFIED in Chrome on Instagram Reels (12 Nov); YouTube Shorts NOT VERIFIED |
 | 30-minute Continue Anyway quiet period | UNIT-TESTED in the extension; NOT VERIFIED in Chrome |
+| Messaging check-in: the island opens on its own ("● Messages · 10 min", "Is this for <goal>?") with "Yes, for work (+10 min)" / "Take me back"; either the island or the page answers it | UNIT-TESTED (decoding and commands here; worker flow in the extension); VERIFIED ON MAC with a fake-Chrome snapshot (12 Nov): opens on its own, and the user's click on "Yes, for work" sent `DM_WORK` over the bridge; live Chrome NOT VERIFIED |
 
 ## Decisions (10 Nov 2026)
 

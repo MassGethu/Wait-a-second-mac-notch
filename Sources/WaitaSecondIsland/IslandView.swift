@@ -6,6 +6,7 @@ import SwiftUI
 /// Resting: `[left wing] [notch gap] [right wing]`, the same height as the notch.
 ///  - Doomscrolling: "12 reels" | camera | "4:30"   (this stretch)
 ///  - Focus session: "● Study DBMS" | camera | "24:59"
+///  - Messaging check-in: "● Messages" | camera | "10 min", opened on its own with Work / Return
 ///  - Nothing going on: just the notch (black on black, so effectively invisible).
 /// Expanded rows drop out below: today's total for ~2.6 s after each new video, and the
 /// controls while the pointer is over the island.
@@ -38,7 +39,12 @@ struct IslandView: View {
                         .padding(.bottom, 10)
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
-                if model.hovered {
+                if let checkin = model.dmCheckin {
+                    checkinRows(checkin)
+                        .frame(height: IslandModel.checkinHeight)
+                        .padding(.bottom, 4)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                } else if model.hovered {
                     VStack(spacing: 0) {
                         controls.frame(height: IslandModel.controlsHeight)
                         if model.offersTracking {
@@ -52,32 +58,42 @@ struct IslandView: View {
                 }
             }
             .background(
-                IslandShape(topFlare: 6, bottomRadius: model.expanded || model.hovered ? 20 : 12).fill(.black)
+                IslandShape(topFlare: 6, bottomRadius: model.expanded || model.rowsShown ? 20 : 12).fill(.black)
             )
             .overlay(alignment: .bottomLeading) { PlusOne(trigger: model.popCount).padding(.leading, IslandModel.wingPadding + 6) }
             .scaleEffect(bounce, anchor: .top)
-            .onChange(of: model.popCount) { _, _ in
-                // Android: grow to 1.06 in 110 ms, then overshoot back to 1.
-                withAnimation(.easeOut(duration: 0.11)) { bounce = 1.06 }
-                withAnimation(.spring(response: 0.26, dampingFraction: 0.45).delay(0.11)) { bounce = 1 }
-            }
+            .onChange(of: model.popCount) { _, _ in pulse() }
+            // A check-in asks for an answer: the same small bounce as it opens.
+            .onChange(of: model.dmCheckin != nil) { _, due in if due { pulse() } }
             .animation(.spring(response: 0.36, dampingFraction: 0.72), value: model.expanded)
             .animation(.spring(response: 0.32, dampingFraction: 0.8), value: model.hovered)
+            .animation(.spring(response: 0.36, dampingFraction: 0.75), value: model.dmCheckin)
             .animation(.spring(response: 0.36, dampingFraction: 0.8), value: model.hasContent)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
     }
 
+    /// Android: grow to 1.06 in 110 ms, then overshoot back to 1.
+    private func pulse() {
+        withAnimation(.easeOut(duration: 0.11)) { bounce = 1.06 }
+        withAnimation(.spring(response: 0.26, dampingFraction: 0.45).delay(0.11)) { bounce = 1 }
+    }
+
     // MARK: - Wings
 
     @ViewBuilder private func left(now: Date) -> some View {
-        if let scroll = model.scrolling(at: now) {
+        if model.dmCheckin != nil {
+            HStack(spacing: 6) {
+                Circle().fill(purple).frame(width: 7, height: 7)
+                label("Messages")
+            }
+        } else if let scroll = model.scrolling(at: now) {
             label(scroll.count(scroll.videos))
         } else if let s = model.session {
             HStack(spacing: 6) {
                 Circle().fill(s.mode == .strict ? Color.orange : purple).frame(width: 7, height: 7)
                 // During the Continue Anyway quiet period the goal gives way to its countdown.
-                if let quiet = Quiet.label(until: model.quietUntil, nowMs: now.epochMs), s.status == .active {
+                if let quiet = Quiet.label(until: model.quietUntil, nowMs: now.epochMs) {
                     label(quiet).opacity(0.75)
                 } else {
                     label(s.topic).lineLimit(1).truncationMode(.tail)
@@ -89,11 +105,12 @@ struct IslandView: View {
     }
 
     @ViewBuilder private func right(now: Date) -> some View {
-        if let scroll = model.scrolling(at: now) {
+        if let checkin = model.dmCheckin {
+            label("\(checkin.minutes) min")
+        } else if let scroll = model.scrolling(at: now) {
             label(Clock.elapsed(ms: scroll.stretchMs(at: now.epochMs)))
         } else if let s = model.session {
-            let time = Clock.countdown(ms: s.remainingMs(at: now))
-            if s.status == .paused { label("Ⅱ " + time).opacity(0.6) } else { label(time) }
+            label(Clock.countdown(ms: s.remainingMs(at: now)))
         } else {
             HStack(spacing: 5) {
                 Circle().fill(model.connected ? Color.green : Color.gray).frame(width: 6, height: 6)
@@ -102,18 +119,33 @@ struct IslandView: View {
         }
     }
 
+    // MARK: - Messaging check-in (same choices as the in-page prompt; either one answers it)
+
+    private func checkinRows(_ checkin: IslandSnapshot.DmCheckin) -> some View {
+        VStack(spacing: 8) {
+            caption(model.session.map { "\(checkin.minutes) min in messages. Is this for \($0.topic)?" }
+                    ?? "\(checkin.minutes) min in messages. Is this for your goal?")
+                .lineLimit(1).truncationMode(.tail)
+                .padding(.horizontal, 16)
+            HStack(spacing: 8) {
+                IslandButton(title: "Yes, for work (+10 min)", symbol: "checkmark") { answer(.dmWork) }
+                IslandButton(title: "Take me back", symbol: "arrow.uturn.backward") { answer(.dmReturn) }
+            }
+        }
+    }
+
+    private func answer(_ command: IslandCommand) {
+        if model.connected { model.send(command) } else { model.dmCheckin = nil }   // --demo
+    }
+
     // MARK: - Controls (hover)
 
     @ViewBuilder private var controls: some View {
         if !model.connected {
             caption("Open Chrome with Wait a Second to connect")
         } else if let s = model.session {
+            // No pause: once started, a session runs until it ends (extend or end only).
             HStack(spacing: 8) {
-                if s.status == .paused {
-                    IslandButton(title: "Resume", symbol: "play.fill") { model.send(.resume) }
-                } else {
-                    IslandButton(title: "Pause", symbol: "pause.fill") { model.send(.pause) }
-                }
                 IslandButton(title: "+5 min", symbol: "plus") { model.send(.extend) }
                     .disabled(s.plannedDurationMinutes + 5 > 480)
                 // Strict: the extension opens its popup instead of ending (deliberate friction).

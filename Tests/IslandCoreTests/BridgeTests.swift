@@ -31,21 +31,32 @@ import Testing
     @Test func decodesExtensionSnapshot() throws {
         let json = #"""
         {"v":1,"type":"SNAPSHOT","sentAt":1762765200000,
-         "session":{"topic":"Study DBMS","mode":"STRICT","status":"PAUSED","plannedDurationMinutes":30,
-                    "startTimestamp":1762765000000,"accumulatedPausedTime":0,"pauseTimestamp":1762765100000},
+         "session":{"topic":"Study DBMS","mode":"STRICT","plannedDurationMinutes":30,
+                    "startTimestamp":1762765000000,"accumulatedPausedTime":100000},
          "quickStart":{"topic":"Study DBMS","minutes":25,"mode":"LIGHT"}}
         """#
         let snap = try #require(IslandSnapshot.decode(Data(json.utf8)))
         #expect(snap.session?.mode == .strict)
-        #expect(snap.session?.status == .paused)
-        #expect(snap.session?.remainingMs(at: 1_762_765_999_000) == Int64(30 * 60_000 - 100_000))
+        #expect(snap.session?.remainingMs(at: 1_762_765_999_000) == Int64(30 * 60_000 - 899_000))
+        // An older extension still sending "status"/"pauseTimestamp" decodes too: unknown keys are ignored.
+        let legacy = json.replacingOccurrences(of: #""mode":"STRICT","#, with: #""mode":"STRICT","status":"ACTIVE","pauseTimestamp":1,"#)
+        #expect(IslandSnapshot.decode(Data(legacy.utf8))?.session == snap.session)
         #expect(snap.quickStart?.minutes == 25)
         #expect(snap.trackingEnabled == nil, "older extensions don't send it")
+        #expect(snap.dmCheckin == nil)
 
         let idle = try #require(IslandSnapshot.decode(Data(#"{"v":1,"type":"SNAPSHOT","sentAt":1,"session":null,"quickStart":null}"#.utf8)))
         #expect(idle.session == nil)
         #expect(IslandSnapshot.decode(Data(#"{"v":2,"type":"SNAPSHOT","sentAt":1,"session":null}"#.utf8)) == nil)
         #expect(IslandSnapshot.decode(Data("not json".utf8)) == nil)
+    }
+
+    /// `islandSnapshot()` with a messaging check-in waiting in a visible tab.
+    @Test func decodesCheckin() throws {
+        let json = #"{"v":1,"type":"SNAPSHOT","sentAt":1,"session":null,"quickStart":null,"quietUntil":null,"trackingEnabled":false,"doomscroll":null,"dmCheckin":{"minutes":10}}"#
+        #expect(IslandSnapshot.decode(Data(json.utf8))?.dmCheckin == .init(minutes: 10))
+        let none = json.replacingOccurrences(of: #"{"minutes":10}"#, with: "null")
+        #expect(IslandSnapshot.decode(Data(none.utf8))?.dmCheckin == nil)
     }
 
     @Test func commandsMatchTheExtensionParser() throws {
@@ -54,7 +65,8 @@ import Testing
         #expect(object["type"] as? String == "COMMAND")
         #expect(object["command"] as? String == "EXTEND")
         #expect(Set(IslandCommand.allCases.map(\.rawValue)) ==
-                ["PAUSE", "RESUME", "END", "EXTEND", "QUICK_START", "OPEN_POPUP", "GET_SNAPSHOT", "ENABLE_TRACKING"])
+                ["END", "EXTEND", "QUICK_START", "OPEN_POPUP", "GET_SNAPSHOT", "ENABLE_TRACKING",
+                 "DM_WORK", "DM_RETURN"])
     }
 
     @Test func socketRoundTripAndOwnerOnlyPermissions() throws {
@@ -71,9 +83,9 @@ import Testing
         let accepted = accept(server, nil, nil)
         defer { close(accepted) }
         #expect(UnixSocket.peerIsSameUser(accepted))
-        #expect(UnixSocket.writeAll(client, Frame.encode(IslandCommand.pause.json)))
+        #expect(UnixSocket.writeAll(client, Frame.encode(IslandCommand.extend.json)))
         var reader = FrameReader()
         let frames = try reader.append(try #require(UnixSocket.readSome(accepted)))
-        #expect(frames == [IslandCommand.pause.json])
+        #expect(frames == [IslandCommand.extend.json])
     }
 }
