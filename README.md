@@ -1,8 +1,9 @@
 # Wait a Second for Mac: notch island
 
 A macOS menu-bar app whose main surface is a black pill wrapped around the MacBook's camera notch.
-It will mirror and control the Wait a Second Chrome extension's focus session and show the
-doomscroll counter, like the Android doomscroll island.
+It mirrors and controls the Wait a Second Chrome extension's focus session, shows the doomscroll
+counter like the Android doomscroll island, records Mac screen time locally, and has a
+Statistics + Insights window with the phone's rules.
 
 > "Don't block the app. Block the distraction." Detect → Pause → Reflect → Decide.
 
@@ -60,6 +61,15 @@ trigger "+1", stop scrolling, or quit. The focus session itself now comes from C
 | `Sources/island-host/main.swift` | Native-messaging host: relays frames between Chrome (stdin/stdout) and the app socket |
 | `scripts/install-host.sh` | Registers the host with Chrome for one extension ID |
 | `scripts/bundle.sh`, `Resources/Info.plist` | Builds the `.app` (`LSUIElement`, ad-hoc `codesign -s -`) |
+| `Sources/IslandCore/Usage.swift`, `UsageLog.swift` | Mac screen time: `UsageAggregator` (port of the phone's), and owner-only storage (raw events 8 days, day summaries 90 days) |
+| `Sources/IslandCore/Stats.swift`, `Insights.swift`, `InsightCopy.swift` | The extension's 30-day `STATS` reply; `DoomscrollTrend` and `InsightEngine` (ports of the phone's); card wording |
+| `Sources/WaitaSecondIsland/UsageRecorder.swift` | Records the front app, display sleep/wake and lock/unlock (no permission prompt) |
+| `Sources/WaitaSecondIsland/StatsModel.swift`, `StatsView.swift` | Statistics + Insights window (SwiftUI, Swift Charts) |
+| `Tests/IslandCoreTests/Fixtures/` | JSON from the extension's own `islandSnapshot()` / `islandStats()`: the bridge contract (regenerate with its `scripts/islandFixtures.ts`) |
+
+Dev flags: `--demo` (fake scrolling), `--stats` (open the window at launch), `--render-stats <folder>`
+(save both tabs as PNGs when stats arrive). `WAIT_A_SECOND_ISLAND_SOCKET=/path` moves the socket for
+tests, so a fake Chrome doesn't disturb the real one (Chrome never sets it).
 
 ## Built during the hackathon (Mac island)
 
@@ -85,6 +95,13 @@ Status labels: **VERIFIED ON MAC** means run and checked on the MacBook Air (Mac
 | Live Chrome ↔ island connection | VERIFIED ON MAC (confirmed by the user on 12 Nov) |
 | Doomscroll model in the extension (videos, 20 s stretches) | UNIT-TESTED; VERIFIED in Chrome on Instagram Reels (12 Nov); YouTube Shorts NOT VERIFIED |
 | 30-minute Continue Anyway quiet period | UNIT-TESTED in the extension; NOT VERIFIED in Chrome |
+| **Phone parity, 12 Nov** (all below) | |
+| Today glance on hover: "Today · 1h 12m focus · 3 attempts · 2 redirected · 48 reels · 6 shorts" | UNIT-TESTED (snapshot); hover NOT VERIFIED on screen |
+| Next schedule on hover when idle; "Deep Work started on schedule · Skip" opens on its own for 8 s; Skip (also on hover) ends a schedule-started session in its first 5 minutes, Strict included (the phone's "Skip / End") | UNIT-TESTED; notice VERIFIED ON MAC with a fake-Chrome snapshot; Skip in live Chrome NOT VERIFIED |
+| Intervention mirror: "● Instagram \| Choose in Chrome" (or "Resetting…" during a Strict reset); the choice stays in Chrome | UNIT-TESTED; VERIFIED ON MAC with a fake-Chrome snapshot |
+| Mac screen time: front app, opens, unlocks (pickups), first unlock, 11 pm–5 am, by hour, during focus; app names and times only | UNIT-TESTED (ports of the phone's aggregator tests, DST, storage, crash recovery); recording VERIFIED ON MAC (files 0700/0600; real apps counted) |
+| Statistics + Insights window (Stats button on the island, menu ⌘S): period picker, focus totals, Light/Strict, DM check-ins, time regained, screen time + top 5 apps, Reels/Shorts 7/30 days, heatmaps, Insights cards, week recap | UNIT-TESTED (engine); VERIFIED ON MAC by screenshot with sample history run through the extension's real code; live data NOT VERIFIED |
+| One Chrome at a time: the first host wins and others back off (1 s → 30 s), so two Chrome profiles can't flap the island | UNIT-TESTED (backoff); found and fixed during testing |
 | Messaging check-in: the island opens on its own ("● Messages · 10 min", "Is this for <goal>?") with "Yes, for work (+10 min)" / "Take me back"; either the island or the page answers it | UNIT-TESTED (decoding and commands here; worker flow in the extension); VERIFIED ON MAC with a fake-Chrome snapshot (12 Nov): opens on its own, and the user's click on "Yes, for work" sent `DM_WORK` over the bridge; live Chrome NOT VERIFIED |
 
 ## Decisions (10 Nov 2026)

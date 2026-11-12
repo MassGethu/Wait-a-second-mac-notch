@@ -39,26 +39,17 @@ struct IslandView: View {
                         .padding(.bottom, 10)
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
-                if let checkin = model.dmCheckin {
-                    checkinRows(checkin)
-                        .frame(height: IslandModel.checkinHeight)
-                        .padding(.bottom, 4)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                } else if model.hovered {
+                let rows = model.rows(at: now)
+                if !rows.isEmpty {
                     VStack(spacing: 0) {
-                        controls.frame(height: IslandModel.controlsHeight)
-                        if model.offersTracking {
-                            // The counter is opt-in; offer it where its absence is noticed.
-                            IslandButton(title: "Track Reels & Shorts", symbol: "chart.bar.fill") { model.send(.enableTracking) }
-                                .frame(height: IslandModel.controlsHeight)
-                        }
+                        ForEach(rows, id: \.self) { row in self.row(row, now: now).frame(height: row.height) }
                     }
                     .padding(.bottom, 4)
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
             .background(
-                IslandShape(topFlare: 6, bottomRadius: model.expanded || model.rowsShown ? 20 : 12).fill(.black)
+                IslandShape(topFlare: 6, bottomRadius: model.expanded || model.rowsShown(at: now) ? 20 : 12).fill(.black)
             )
             .overlay(alignment: .bottomLeading) { PlusOne(trigger: model.popCount).padding(.leading, IslandModel.wingPadding + 6) }
             .scaleEffect(bounce, anchor: .top)
@@ -87,6 +78,12 @@ struct IslandView: View {
                 Circle().fill(purple).frame(width: 7, height: 7)
                 label("Messages")
             }
+        } else if let i = model.showsIntervention(at: now) {
+            // The choice is made in Chrome's overlay (retyping never leaves the browser); this only mirrors it.
+            HStack(spacing: 6) {
+                Circle().fill(Color.orange).frame(width: 7, height: 7)
+                label(i.siteName)
+            }
         } else if let scroll = model.scrolling(at: now) {
             label(scroll.count(scroll.videos))
         } else if let s = model.session {
@@ -107,6 +104,8 @@ struct IslandView: View {
     @ViewBuilder private func right(now: Date) -> some View {
         if let checkin = model.dmCheckin {
             label("\(checkin.minutes) min")
+        } else if let i = model.showsIntervention(at: now) {
+            label(i.resetting ? "Resetting…" : "Choose in Chrome").opacity(0.85)
         } else if let scroll = model.scrolling(at: now) {
             label(Clock.elapsed(ms: scroll.stretchMs(at: now.epochMs)))
         } else if let s = model.session {
@@ -138,24 +137,72 @@ struct IslandView: View {
         if model.connected { model.send(command) } else { model.dmCheckin = nil }   // --demo
     }
 
-    // MARK: - Controls (hover)
+    // MARK: - Rows below the notch
 
-    @ViewBuilder private var controls: some View {
-        if !model.connected {
-            caption("Open Chrome with Wait a Second to connect")
-        } else if let s = model.session {
-            // No pause: once started, a session runs until it ends (extend or end only).
-            HStack(spacing: 8) {
+    @ViewBuilder private func row(_ row: IslandModel.Row, now: Date) -> some View {
+        switch row {
+        case .checkin:
+            if let checkin = model.dmCheckin { checkinRows(checkin) }
+        case .notice:
+            HStack(spacing: 10) {
+                caption("\(model.scheduled?.name ?? "Your session") started on schedule")
+                IslandButton(title: "Skip", symbol: "forward.end.fill") { skip() }
+            }
+        case .today:
+            if let t = model.today { caption(Self.todayGlance(t)).lineLimit(1) }
+        case .controls:
+            controls(now: now)
+        case .tracking:
+            // The counter is opt-in; offer it where its absence is noticed.
+            IslandButton(title: "Track Reels & Shorts", symbol: "chart.bar.fill") { model.send(.enableTracking) }
+        case .next:
+            if let n = model.nextSchedule { caption(Self.nextLine(n, now: now)).lineLimit(1) }
+        }
+    }
+
+    /// "Today · 1h 12m focus · 3 attempts · 2 redirected · 48 reels · 6 shorts" (the phone's today totals).
+    static func todayGlance(_ t: IslandSnapshot.Today) -> String {
+        var parts = ["Today · \(Clock.minutes(t.focusMinutes)) focus",
+                     "\(t.attempts) \(t.attempts == 1 ? "attempt" : "attempts")", "\(t.redirects) redirected"]
+        if let r = t.reels { parts.append("\(r) \(r == 1 ? "reel" : "reels")") }
+        if let s = t.shorts { parts.append("\(s) \(s == 1 ? "short" : "shorts")") }
+        return parts.joined(separator: " · ")
+    }
+
+    static func nextLine(_ n: IslandSnapshot.NextSchedule, now: Date) -> String {
+        let at = Date(ms: n.at)
+        let when = Calendar.current.isDate(at, inSameDayAs: now)
+            ? at.formatted(date: .omitted, time: .shortened)
+            : at.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+        return "Next · \(n.name) · \(when) · \(Int(n.minutes)) min \(n.mode == .strict ? "Strict" : "Light")"
+    }
+
+    private func skip() {
+        if model.connected { model.send(.skipScheduled) } else { model.clearDemoSession() }   // --demo
+    }
+
+    @ViewBuilder private func controls(now: Date) -> some View {
+        HStack(spacing: 8) {
+            if !model.connected {
+                caption("Open Chrome with Wait a Second to connect")
+            } else if let s = model.session {
+                // No pause: once started, a session runs until it ends (extend or end only).
+                if model.canSkip(at: now) {
+                    // Android's "Skip / End" on a scheduled start: allowed in Strict, but only just after it starts.
+                    IslandButton(title: "Skip", symbol: "forward.end.fill") { skip() }
+                }
                 IslandButton(title: "+5 min", symbol: "plus") { model.send(.extend) }
                     .disabled(s.plannedDurationMinutes + 5 > 480)
                 // Strict: the extension opens its popup instead of ending (deliberate friction).
                 IslandButton(title: s.mode == .strict ? "End in Chrome…" : "End", symbol: "stop.fill") { model.send(.end) }
+            } else if let q = model.quickStart {
+                IslandButton(title: "Start \(q.topic) · \(Int(q.minutes)) min · \(q.mode == .strict ? "Strict" : "Light")",
+                             symbol: "play.fill") { model.send(.quickStart) }
+            } else {
+                IslandButton(title: "Open Wait a Second", symbol: "arrow.up.forward.app") { model.send(.openPopup) }
             }
-        } else if let q = model.quickStart {
-            IslandButton(title: "Start \(q.topic) · \(Int(q.minutes)) min · \(q.mode == .strict ? "Strict" : "Light")",
-                         symbol: "play.fill") { model.send(.quickStart) }
-        } else {
-            IslandButton(title: "Open Wait a Second", symbol: "arrow.up.forward.app") { model.send(.openPopup) }
+            // Statistics + Insights work without Chrome too (Mac screen time).
+            IslandButton(title: "Stats", symbol: "chart.bar.xaxis") { model.openStats() }
         }
     }
 
@@ -163,6 +210,7 @@ struct IslandView: View {
         Text(text)
             .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
             .foregroundStyle(.white)
+            .lineLimit(1).minimumScaleFactor(0.8)
     }
 
     private func caption(_ text: String) -> some View {

@@ -11,6 +11,13 @@ public enum Clock {
         format(seconds: max(0, ms) / 1000)
     }
 
+    /// "45m" or "1h 12m": whole minutes, rounded down (the phone's `FocusFormat.duration`).
+    public static func duration(ms: Int64) -> String { minutes(Int(max(0, ms) / 60_000)) }
+
+    public static func minutes(_ minutes: Int) -> String {
+        minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(max(0, minutes))m"
+    }
+
     /// "4:30", "25:00", or "1:12:05" once an hour is reached.
     static func format(seconds: Int64) -> String {
         let h = seconds / 3600, m = (seconds % 3600) / 60, s = seconds % 60

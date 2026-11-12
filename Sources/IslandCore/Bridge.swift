@@ -7,8 +7,17 @@ public enum Bridge {
     public static let hostName = "com.waitasecond.island"
 
     /// `~/Library/Application Support/WaitaSecondIsland/island.sock`: the app listens, the host connects.
-    public static func socketURL(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
-        home.appending(path: "Library/Application Support/WaitaSecondIsland/island.sock")
+    /// `WAIT_A_SECOND_ISLAND_SOCKET` overrides it for tests (Chrome never sets it).
+    public static func socketURL(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                                 environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+        if let path = environment["WAIT_A_SECOND_ISLAND_SOCKET"], path.hasPrefix("/") { return URL(fileURLWithPath: path) }
+        return home.appending(path: "Library/Application Support/WaitaSecondIsland/island.sock")
+    }
+
+    /// How long a host waits before reconnecting after the app closed its connection quickly
+    /// (e.g. another Chrome profile's host is already connected): 1 s, 2 s, 4 s … up to 30 s.
+    public static func reconnectDelay(attempt: Int) -> Double {
+        min(30, pow(2, Double(max(0, min(attempt, 10)))))
     }
 }
 
@@ -38,11 +47,69 @@ public struct IslandSnapshot: Decodable, Equatable, Sendable {
         public init(minutes: Int) { self.minutes = minutes }
     }
 
+    /// Today's glance. Reels/Shorts are nil while the counter is off.
+    public struct Today: Decodable, Equatable, Sendable {
+        public var focusMinutes: Int
+        public var attempts: Int
+        public var redirects: Int
+        public var reels: Int?
+        public var shorts: Int?
+        public init(focusMinutes: Int = 0, attempts: Int = 0, redirects: Int = 0, reels: Int? = nil, shorts: Int? = nil) {
+            self.focusMinutes = focusMinutes; self.attempts = attempts; self.redirects = redirects; self.reels = reels; self.shorts = shorts
+        }
+    }
+    public var today: Today?
+
+    public struct NextSchedule: Decodable, Equatable, Sendable {
+        public var name: String
+        public var at: Int64
+        public var minutes: Double
+        public var mode: FocusMode
+        public init(name: String, at: Int64, minutes: Double, mode: FocusMode) {
+            self.name = name; self.at = at; self.minutes = minutes; self.mode = mode
+        }
+    }
+    public var nextSchedule: NextSchedule?
+
+    /// The active session was started by a schedule; Skip ends it until `skipUntil` (Strict too).
+    public struct Scheduled: Decodable, Equatable, Sendable {
+        public var name: String
+        public var skipUntil: Int64
+        public init(name: String, skipUntil: Int64) { self.name = name; self.skipUntil = skipUntil }
+    }
+    public var scheduled: Scheduled?
+
+    /// An intervention is showing in Chrome (or a Strict reset is running). The decision stays in Chrome.
+    public struct Intervention: Decodable, Equatable, Sendable {
+        public var site: String
+        public var section: String
+        public var resetting: Bool
+        /// Stop showing it after this (the extension assumes it's gone, or the reset ends).
+        public var until: Int64
+        public init(site: String, section: String, resetting: Bool, until: Int64) {
+            self.site = site; self.section = section; self.resetting = resetting; self.until = until
+        }
+        public var siteName: String { site == "INSTAGRAM" ? "Instagram" : "YouTube" }
+    }
+    public var intervention: Intervention?
+
     /// Decodes a snapshot, or nil for any other message / protocol version.
     public static func decode(_ data: Data) -> IslandSnapshot? {
         guard let snapshot = try? JSONDecoder().decode(IslandSnapshot.self, from: data),
               snapshot.v == Bridge.protocolVersion, snapshot.type == "SNAPSHOT" else { return nil }
         return snapshot
+    }
+}
+
+/// Any extension → island message.
+public enum IslandMessage: Equatable, Sendable {
+    case snapshot(IslandSnapshot)
+    case stats(IslandStats)
+
+    public static func decode(_ data: Data) -> IslandMessage? {
+        if let s = IslandSnapshot.decode(data) { return .snapshot(s) }
+        if let s = IslandStats.decode(data) { return .stats(s) }
+        return nil
     }
 }
 
@@ -54,6 +121,10 @@ public enum IslandCommand: String, Sendable, CaseIterable {
     case enableTracking = "ENABLE_TRACKING"
     /// Answer the pending messaging check-in, like its in-page buttons: Work adds ten minutes, Return leaves DMs.
     case dmWork = "DM_WORK", dmReturn = "DM_RETURN"
+    /// End a session a schedule just started (Android's "Skip / End" notification action).
+    case skipScheduled = "SKIP_SCHEDULED"
+    /// Ask for `IslandStats` (the Statistics + Insights window).
+    case getStats = "GET_STATS"
 
     public var json: Data {
         // Fixed keys and enum values: no escaping needed.

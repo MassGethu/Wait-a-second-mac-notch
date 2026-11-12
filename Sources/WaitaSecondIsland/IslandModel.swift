@@ -15,6 +15,13 @@ final class IslandModel {
     var trackingEnabled: Bool?
     /// A messaging check-in is due: the island opens on its own until it is answered or you leave DMs.
     var dmCheckin: IslandSnapshot.DmCheckin?
+    var today: IslandSnapshot.Today?
+    var nextSchedule: IslandSnapshot.NextSchedule?
+    /// The session was started by a schedule (Skip is offered until `skipUntil`).
+    var scheduled: IslandSnapshot.Scheduled?
+    var intervention: IslandSnapshot.Intervention?
+    /// While set, the "started by schedule" notice opens the island on its own.
+    private(set) var noticeUntil: Date?
     /// The native-messaging host is connected (Chrome is running with the extension).
     var connected = false
 
@@ -31,27 +38,65 @@ final class IslandModel {
 
     /// Sends a command to the extension; wired up by `AppDelegate`.
     var send: (IslandCommand) -> Void = { _ in }
+    /// Opens the Statistics + Insights window; wired up by `AppDelegate`.
+    var openStats: () -> Void = {}
 
     private var detector = PlusOneDetector()
 
     // MARK: Layout (shared by the view and the panel's hover area)
 
     static let wingPadding: CGFloat = 14
-    static let controlsHeight: CGFloat = 40
+    nonisolated static let controlsHeight: CGFloat = 40
     /// The check-in's question line plus its two buttons.
-    static let checkinHeight: CGFloat = 66
+    nonisolated static let checkinHeight: CGFloat = 66
+    nonisolated static let lineHeight: CGFloat = 24
+    static let noticeSeconds = 8.0
+
+    /// One row below the notch. The view draws them in this order; the panel's hover area adds up their heights.
+    enum Row: Hashable {
+        case checkin, notice, today, controls, tracking, next
+        var height: CGFloat {
+            switch self {
+            case .checkin: IslandModel.checkinHeight
+            case .notice, .controls, .tracking: IslandModel.controlsHeight
+            case .today, .next: IslandModel.lineHeight
+            }
+        }
+    }
 
     /// Offer the counter's switch on hover while it is off, so the island isn't silently empty on Reels/Shorts.
     var offersTracking: Bool { connected && trackingEnabled == false }
 
-    /// The rows below the notch are open: on hover, and on their own for a check-in.
-    var rowsShown: Bool { hovered || dmCheckin != nil }
-
-    /// Height of the rows below the notch. A check-in replaces the controls until it's answered.
-    var controlsAreaHeight: CGFloat {
-        if dmCheckin != nil { return Self.checkinHeight }
-        return Self.controlsHeight * (offersTracking ? 2 : 1)
+    func showsNotice(at now: Date) -> Bool {
+        guard let until = noticeUntil, let s = scheduled else { return false }
+        return now < until && now.epochMs < s.skipUntil
     }
+
+    func canSkip(at now: Date) -> Bool { session != nil && (scheduled.map { now.epochMs < $0.skipUntil } ?? false) }
+
+    func showsIntervention(at now: Date) -> IslandSnapshot.Intervention? {
+        guard let i = intervention, session != nil, now.epochMs < i.until else { return nil }
+        return i
+    }
+
+    /// The rows below the notch right now. A check-in, then the scheduled-start notice, open on their own;
+    /// everything else is for hover.
+    func rows(at now: Date) -> [Row] {
+        if dmCheckin != nil { return [.checkin] }
+        if !hovered { return showsNotice(at: now) ? [.notice] : [] }
+        var rows: [Row] = []
+        if connected, today != nil { rows.append(.today) }
+        rows.append(.controls)
+        if offersTracking { rows.append(.tracking) }
+        if connected, session == nil, nextSchedule != nil { rows.append(.next) }
+        return rows
+    }
+
+    /// The rows are open (on hover, or on their own).
+    func rowsShown(at now: Date) -> Bool { !rows(at: now).isEmpty }
+
+    /// Height of the rows below the notch.
+    func rowsHeight(at now: Date) -> CGFloat { rows(at: now).reduce(0) { $0 + $1.height } }
 
     /// The doomscroll view replaces the focus view while a Reels/Shorts viewer is on screen (Android).
     func scrolling(at now: Date) -> Doomscroll? {
@@ -63,7 +108,7 @@ final class IslandModel {
     var hasContent: Bool { doomscroll?.since != nil || session != nil || dmCheckin != nil }
 
     var wingWidth: CGFloat {
-        if expanded || rowsShown { return 132 }
+        if expanded || hovered || dmCheckin != nil || noticeUntil != nil || (intervention != nil && session != nil) { return 132 }
         return hasContent ? 96 : 0
     }
 
@@ -80,12 +125,30 @@ final class IslandModel {
         quietUntil = snapshot.quietUntil
         trackingEnabled = snapshot.trackingEnabled
         dmCheckin = snapshot.dmCheckin
+        today = snapshot.today
+        nextSchedule = snapshot.nextSchedule
+        intervention = snapshot.intervention
+        // A newly scheduled session: announce it once, with Skip, for a few seconds.
+        if let s = snapshot.scheduled, s != scheduled, Date().epochMs < s.skipUntil { announce() }
+        scheduled = snapshot.scheduled
         setDoomscroll(snapshot.doomscroll)
     }
 
     func setDoomscroll(_ d: Doomscroll?) {
         doomscroll = d
         if detector.update(d, nowMs: Date().epochMs) { celebrate() }
+    }
+
+    private var noticeTask: Task<Void, Never>?
+
+    private func announce() {
+        noticeUntil = Date().addingTimeInterval(Self.noticeSeconds)
+        noticeTask?.cancel()
+        noticeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.noticeSeconds))
+            guard !Task.isCancelled else { return }
+            self?.noticeUntil = nil
+        }
     }
 
     // MARK: "+1"
@@ -130,6 +193,20 @@ final class IslandModel {
                 try? await Task.sleep(for: .seconds(6))
             }
         }
+    }
+
+    /// Shows a scheduled-start notice locally (Skip only clears it).
+    func demoScheduled() {
+        let now = Date().epochMs
+        session = FocusSnapshot(topic: "Deep Work", mode: .strict, plannedDurationMinutes: 60, startTimestamp: now)
+        today = .init(focusMinutes: 72, attempts: 3, redirects: 2, reels: 48, shorts: 6)
+        let s = IslandSnapshot.Scheduled(name: "Deep Work", skipUntil: now + 5 * 60_000)
+        scheduled = s
+        announce()
+    }
+
+    func clearDemoSession() {
+        session = nil; scheduled = nil; noticeUntil = nil
     }
 
     /// Shows a check-in locally; its buttons only clear it (no extension involved).

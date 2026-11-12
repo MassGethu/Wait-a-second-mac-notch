@@ -7,17 +7,17 @@ import IslandCore
 final class BridgeServer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "WaitaSecondIsland.bridge")
     private let path: String
-    private let onSnapshot: @Sendable (IslandSnapshot) -> Void
+    private let onMessage: @Sendable (IslandMessage) -> Void
     private let onConnected: @Sendable (Bool) -> Void
     private var listenSource: DispatchSourceRead?
     private var client: (fd: Int32, source: DispatchSourceRead)?
     private var reader = FrameReader()
 
     init(path: String = Bridge.socketURL().path,
-         onSnapshot: @escaping @Sendable (IslandSnapshot) -> Void,
+         onMessage: @escaping @Sendable (IslandMessage) -> Void,
          onConnected: @escaping @Sendable (Bool) -> Void) {
         self.path = path
-        self.onSnapshot = onSnapshot
+        self.onMessage = onMessage
         self.onConnected = onConnected
     }
 
@@ -43,7 +43,9 @@ final class BridgeServer: @unchecked Sendable {
         guard UnixSocket.peerIsSameUser(fd) else { close(fd); return }
         var on: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
-        dropClient()
+        // One Chrome at a time, and the first one wins: replacing it would make two hosts (e.g. two
+        // Chrome profiles) take turns forever. The newcomer backs off and retries until this one leaves.
+        if client != nil { close(fd); return }
         reader = FrameReader()
         let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
         source.setEventHandler { [weak self] in self?.readClient(fd) }
@@ -60,7 +62,7 @@ final class BridgeServer: @unchecked Sendable {
         guard let bytes = UnixSocket.readSome(fd) else { dropClient(); return }
         do {
             for frame in try reader.append(bytes) {
-                if let snapshot = IslandSnapshot.decode(frame) { onSnapshot(snapshot) }
+                if let message = IslandMessage.decode(frame) { onMessage(message) }
             }
         } catch {
             NSLog("[island] dropping host: \(error)")

@@ -18,7 +18,7 @@ final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
 @MainActor
 final class IslandPanelController {
     /// Room for the expanded island, the controls row and the "+1" falling below. Transparent outside the pill.
-    static let panelSize = CGSize(width: 640, height: 170)
+    static let panelSize = CGSize(width: 640, height: 240)
     /// Extra margin around the pill before hover starts/ends, so the edge doesn't flicker.
     static let hoverSlop: CGFloat = 6
 
@@ -87,7 +87,7 @@ final class IslandPanelController {
         guard let g = geometry else { return .zero }
         let width = max(model.pillWidth, 200)   // an idle pill is just the notch: keep a usable target
         var height = model.pillHeight
-        if model.rowsShown { height += model.controlsAreaHeight }
+        height += model.rowsHeight(at: Date())
         return CGRect(x: g.notch.midX - width / 2, y: screenFrame.maxY - height, width: width, height: height)
             .insetBy(dx: -Self.hoverSlop, dy: -Self.hoverSlop)
     }

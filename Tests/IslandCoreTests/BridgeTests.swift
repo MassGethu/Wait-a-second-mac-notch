@@ -59,6 +59,34 @@ import Testing
         #expect(IslandSnapshot.decode(Data(none.utf8))?.dmCheckin == nil)
     }
 
+    func fixture(_ name: String) throws -> Data {
+        try Data(contentsOf: try #require(Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Fixtures")))
+    }
+
+    /// JSON produced by the extension's own islandSnapshot()/islandStats() (scripts/islandFixtures.ts there).
+    @Test func decodesTheExtensionsCurrentMessages() throws {
+        guard case .snapshot(let snap)? = IslandMessage.decode(try fixture("snapshot")) else { Issue.record("snapshot"); return }
+        #expect(snap.today == .init(focusMinutes: 1, attempts: 1, redirects: 0, reels: 1, shorts: 0))
+        #expect(snap.nextSchedule?.name == "Deep Work" && snap.nextSchedule?.mode == .strict)
+        #expect(snap.scheduled?.skipUntil == snap.session!.startTimestamp + 5 * 60_000)
+        #expect(snap.intervention?.siteName == "Instagram" && snap.intervention?.resetting == false)
+        #expect(snap.dmCheckin?.minutes == 10)
+        guard case .stats(let stats)? = IslandMessage.decode(try fixture("stats")) else { Issue.record("stats"); return }
+        #expect(stats.days.count == 30)
+        #expect(stats.days.last?.attempts == 1 && stats.days.last?.pulls == ["INSTAGRAM/REELS": 1])
+        #expect(stats.days.last?.reels.videos == 1 && stats.days.last?.scrollHours[9] == 1)
+        #expect(stats.goal == "Deep Work" && stats.focusRanges.count == 1)
+        #expect(!(String(data: try fixture("stats"), encoding: .utf8)!.contains("\"url\"")))
+    }
+
+    @Test func socketOverrideAndReconnectBackoff() {
+        #expect(Bridge.socketURL(home: URL(fileURLWithPath: "/Users/x"), environment: [:]).path
+                == "/Users/x/Library/Application Support/WaitaSecondIsland/island.sock")
+        #expect(Bridge.socketURL(environment: ["WAIT_A_SECOND_ISLAND_SOCKET": "/tmp/t.sock"]).path == "/tmp/t.sock")
+        #expect(Bridge.socketURL(home: URL(fileURLWithPath: "/Users/x"), environment: ["WAIT_A_SECOND_ISLAND_SOCKET": "relative"]).path.hasSuffix("island.sock"))
+        #expect((0...6).map(Bridge.reconnectDelay) == [1, 2, 4, 8, 16, 30, 30])
+    }
+
     @Test func commandsMatchTheExtensionParser() throws {
         let object = try #require(JSONSerialization.jsonObject(with: IslandCommand.extend.json) as? [String: Any])
         #expect(object["v"] as? Int == 1)
@@ -66,7 +94,7 @@ import Testing
         #expect(object["command"] as? String == "EXTEND")
         #expect(Set(IslandCommand.allCases.map(\.rawValue)) ==
                 ["END", "EXTEND", "QUICK_START", "OPEN_POPUP", "GET_SNAPSHOT", "ENABLE_TRACKING",
-                 "DM_WORK", "DM_RETURN"])
+                 "DM_WORK", "DM_RETURN", "SKIP_SCHEDULED", "GET_STATS"])
     }
 
     @Test func socketRoundTripAndOwnerOnlyPermissions() throws {

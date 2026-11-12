@@ -32,12 +32,14 @@ func launchApp() {
 /// Socket → Chrome. Reconnects if the app quits and comes back; never relaunches it after the first time.
 func socketLoop() {
     var launched = false
+    var refusals = 0
     while true {
         guard let fd = try? UnixSocket.connect(path: socketPath) else {
             if !launched { launched = true; launchApp() }
             usleep(500_000)
             continue
         }
+        let connectedAt = Date()
         lock.withLock { appSocket = fd }
         var reader = FrameReader()
         while let bytes = UnixSocket.readSome(fd) {
@@ -46,6 +48,13 @@ func socketLoop() {
         }
         lock.withLock { appSocket = -1 }
         close(fd)
+        // Closed straight away: the app already has another host (another Chrome profile). Back off.
+        if Date().timeIntervalSince(connectedAt) < 2 {
+            usleep(useconds_t(Bridge.reconnectDelay(attempt: refusals) * 1_000_000))
+            refusals += 1
+        } else {
+            refusals = 0
+        }
     }
 }
 
