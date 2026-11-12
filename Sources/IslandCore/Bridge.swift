@@ -24,6 +24,11 @@ public struct IslandSnapshot: Decodable, Equatable, Sendable {
     public var sentAt: Int64
     public var session: FocusSnapshot?
     public var quickStart: QuickStart?
+    /// End of the Continue Anyway quiet period (epoch ms). Optional so older extensions still decode.
+    public var quietUntil: Int64?
+    /// The opt-in Reels/Shorts counter is on. Nil from older extensions (treated as unknown: no button).
+    public var trackingEnabled: Bool?
+    public var doomscroll: Doomscroll?
 
     /// Decodes a snapshot, or nil for any other message / protocol version.
     public static func decode(_ data: Data) -> IslandSnapshot? {
@@ -37,6 +42,8 @@ public struct IslandSnapshot: Decodable, Equatable, Sendable {
 public enum IslandCommand: String, Sendable, CaseIterable {
     case pause = "PAUSE", resume = "RESUME", end = "END", extend = "EXTEND"
     case quickStart = "QUICK_START", openPopup = "OPEN_POPUP", getSnapshot = "GET_SNAPSHOT"
+    /// Turns the Reels/Shorts counter on. There is deliberately no "off" command: that stays in the popup.
+    case enableTracking = "ENABLE_TRACKING"
 
     public var json: Data {
         // Fixed keys and enum values: no escaping needed.

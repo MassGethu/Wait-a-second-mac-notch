@@ -87,7 +87,7 @@ final class IslandPanelController {
         guard let g = geometry else { return .zero }
         let width = max(model.pillWidth, 200)   // an idle pill is just the notch: keep a usable target
         var height = model.pillHeight
-        if model.hovered { height += IslandModel.controlsHeight }
+        if model.hovered { height += model.controlsAreaHeight }
         return CGRect(x: g.notch.midX - width / 2, y: screenFrame.maxY - height, width: width, height: height)
             .insetBy(dx: -Self.hoverSlop, dy: -Self.hoverSlop)
     }

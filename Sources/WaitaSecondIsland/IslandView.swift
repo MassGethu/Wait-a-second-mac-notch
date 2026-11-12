@@ -31,7 +31,7 @@ struct IslandView: View {
                 }
                 .frame(height: model.pillHeight)
 
-                if model.expanded, let scroll = model.scroll {
+                if model.expanded, let scroll = model.scrolling(at: now) {
                     Text(todayLine(scroll, now: now))
                         .font(.system(size: 13, weight: .medium, design: .rounded).monospacedDigit())
                         .foregroundStyle(.white.opacity(0.85))
@@ -39,10 +39,16 @@ struct IslandView: View {
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
                 if model.hovered {
-                    controls
-                        .frame(height: IslandModel.controlsHeight)
-                        .padding(.bottom, 4)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                    VStack(spacing: 0) {
+                        controls.frame(height: IslandModel.controlsHeight)
+                        if model.offersTracking {
+                            // The counter is opt-in; offer it where its absence is noticed.
+                            IslandButton(title: "Track Reels & Shorts", symbol: "chart.bar.fill") { model.send(.enableTracking) }
+                                .frame(height: IslandModel.controlsHeight)
+                        }
+                    }
+                    .padding(.bottom, 4)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
             .background(
@@ -65,12 +71,17 @@ struct IslandView: View {
     // MARK: - Wings
 
     @ViewBuilder private func left(now: Date) -> some View {
-        if let scroll = model.scroll {
-            label("\(scroll.videos) \(scroll.platformNoun)")
+        if let scroll = model.scrolling(at: now) {
+            label(scroll.count(scroll.videos))
         } else if let s = model.session {
             HStack(spacing: 6) {
                 Circle().fill(s.mode == .strict ? Color.orange : purple).frame(width: 7, height: 7)
-                label(s.topic).lineLimit(1).truncationMode(.tail)
+                // During the Continue Anyway quiet period the goal gives way to its countdown.
+                if let quiet = Quiet.label(until: model.quietUntil, nowMs: now.epochMs), s.status == .active {
+                    label(quiet).opacity(0.75)
+                } else {
+                    label(s.topic).lineLimit(1).truncationMode(.tail)
+                }
             }
         } else {
             label("Wait a Second").opacity(0.8)
@@ -78,8 +89,8 @@ struct IslandView: View {
     }
 
     @ViewBuilder private func right(now: Date) -> some View {
-        if let scroll = model.scroll {
-            label(Clock.elapsed(ms: now.epochMs - scroll.startedAt.epochMs))
+        if let scroll = model.scrolling(at: now) {
+            label(Clock.elapsed(ms: scroll.stretchMs(at: now.epochMs)))
         } else if let s = model.session {
             let time = Clock.countdown(ms: s.remainingMs(at: now))
             if s.status == .paused { label("Ⅱ " + time).opacity(0.6) } else { label(time) }
@@ -126,10 +137,8 @@ struct IslandView: View {
         Text(text).font(.system(size: 12, weight: .medium, design: .rounded)).foregroundStyle(.white.opacity(0.7))
     }
 
-    private func todayLine(_ scroll: IslandModel.ScrollStretch, now: Date) -> String {
-        let videos = scroll.todayVideosBefore + scroll.videos
-        let ms = scroll.todayMsBefore + (now.epochMs - scroll.startedAt.epochMs)
-        return "Today · \(videos) \(scroll.platformNoun) · \(Clock.elapsed(ms: ms))"
+    private func todayLine(_ scroll: Doomscroll, now: Date) -> String {
+        "Today · \(scroll.count(scroll.todayVideos)) · \(Clock.elapsed(ms: scroll.todayMs(at: now.epochMs)))"
     }
 }
 

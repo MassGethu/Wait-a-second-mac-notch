@@ -40,6 +40,7 @@ import Testing
         #expect(snap.session?.status == .paused)
         #expect(snap.session?.remainingMs(at: 1_762_765_999_000) == Int64(30 * 60_000 - 100_000))
         #expect(snap.quickStart?.minutes == 25)
+        #expect(snap.trackingEnabled == nil, "older extensions don't send it")
 
         let idle = try #require(IslandSnapshot.decode(Data(#"{"v":1,"type":"SNAPSHOT","sentAt":1,"session":null,"quickStart":null}"#.utf8)))
         #expect(idle.session == nil)
@@ -53,7 +54,7 @@ import Testing
         #expect(object["type"] as? String == "COMMAND")
         #expect(object["command"] as? String == "EXTEND")
         #expect(Set(IslandCommand.allCases.map(\.rawValue)) ==
-                ["PAUSE", "RESUME", "END", "EXTEND", "QUICK_START", "OPEN_POPUP", "GET_SNAPSHOT"])
+                ["PAUSE", "RESUME", "END", "EXTEND", "QUICK_START", "OPEN_POPUP", "GET_SNAPSHOT", "ENABLE_TRACKING"])
     }
 
     @Test func socketRoundTripAndOwnerOnlyPermissions() throws {

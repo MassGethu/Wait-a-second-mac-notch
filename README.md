@@ -44,14 +44,14 @@ Connect it to Chrome once (the ID is shown at chrome://extensions with Developer
 Then reload the extension. From then on, Chrome starts `island-host` (inside the .app), which opens
 the island if it isn't running. Move the pointer onto the notch to show the controls.
 
-`--demo` simulates a Reels stretch, with a new reel every 6 s. Use the hourglass menu-bar icon to
+`--demo` simulates a Reels stretch, with a new reel every 6 s, through the same code path as real snapshots. Use the hourglass menu-bar icon to
 trigger "+1", stop scrolling, or quit. The focus session itself now comes from Chrome.
 
 ## Layout
 
 | Path | What it is |
 |---|---|
-| `Sources/IslandCore/` | Pure logic, unit-tested: `FocusSnapshot` (countdown from timestamps, mirrors the extension's `timer.ts`), `Clock` (formatting), `NotchGeometry` (notch rect from `NSScreen` values) |
+| `Sources/IslandCore/` | Pure logic, unit-tested: `FocusSnapshot` (countdown from timestamps, mirrors the extension's `timer.ts`), `Clock` (formatting), `NotchGeometry` (notch rect from `NSScreen` values), `Doomscroll` / `PlusOneDetector` / `Quiet` |
 | `Sources/WaitaSecondIsland/IslandPanelController.swift` | Borderless, non-activating, click-through `NSPanel` above the menu bar, on all Spaces and over full-screen apps; repositions when displays change |
 | `Sources/WaitaSecondIsland/IslandView.swift` | SwiftUI pill: wings either side of the notch, expanded "Today" row, "+1" pop and bounce |
 | `Sources/WaitaSecondIsland/IslandModel.swift` | Observable state: session snapshots from Chrome, hover, and demo doomscroll data |
@@ -74,12 +74,16 @@ Status labels: **VERIFIED ON MAC** means run and checked on the MacBook Air (Mac
 | Countdown maths from timestamps (pause-aware, never negative, rounds up) | UNIT-TESTED |
 | Notch geometry from `safeAreaInsets` / auxiliary top areas; no-notch fallback | UNIT-TESTED; window centred on the notch on this Mac (checked with `CGWindowListCopyWindowInfo`) |
 | Island visuals: resting pill, fake countdown, "+1" pop, 2.6 s expand to today's total | VERIFIED ON MAC (demo data; confirmed by the user on 10 Nov) |
+| Real doomscroll island: stretch count and time, "+1" only for a later video in the same stretch on screen (`PlusOneDetector`), today's total; live time stops if Chrome stops confirming for 15 s | VERIFIED ON MAC with Instagram Reels (confirmed by the user on 12 Nov: "counted right"); YouTube Shorts NOT VERIFIED |
+| Quiet period label ("Quiet · 24 min") during the Continue Anyway quiet period | UNIT-TESTED; NOT VERIFIED live |
+| "Track Reels & Shorts" hover button while the opt-in counter is off (switches it on only; off stays in the popup) | VERIFIED ON MAC (used by the user on 12 Nov) |
 | Bridge contract (`IslandCore/Bridge.swift`): snapshot decoding, commands, Chrome's 4-byte framing | UNIT-TESTED |
 | Unix socket in an owner-only (0700) folder, with a same-user peer check | UNIT-TESTED |
 | `island-host` relay launched by Chrome; launches the app if it isn't running | VERIFIED ON MAC with a fake-Chrome script (app launched in 3.8 s, snapshot received, host exits when Chrome closes the port); rechecked with the Xcode build on 12 Nov |
 | Hover controls: Pause/Resume, +5 min, End (Strict: "End in Chrome…" opens the popup), quick Start | VERIFIED ON MAC with the live extension (confirmed by the user on 12 Nov) |
 | Live Chrome ↔ island connection | VERIFIED ON MAC (confirmed by the user on 12 Nov) |
-| Doomscroll model in the extension, 30-min quiet period | Not started |
+| Doomscroll model in the extension (videos, 20 s stretches) | UNIT-TESTED; VERIFIED in Chrome on Instagram Reels (12 Nov); YouTube Shorts NOT VERIFIED |
+| 30-minute Continue Anyway quiet period | UNIT-TESTED in the extension; NOT VERIFIED in Chrome |
 
 ## Decisions (10 Nov 2026)
 
