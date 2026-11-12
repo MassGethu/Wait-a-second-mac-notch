@@ -1,0 +1,94 @@
+# Wait a Second for Mac: notch island
+
+A macOS menu-bar app whose main surface is a black pill wrapped around the MacBook's camera notch.
+It will mirror and control the Wait a Second Chrome extension's focus session and show the
+doomscroll counter, like the Android doomscroll island.
+
+> "Don't block the app. Block the distraction." Detect → Pause → Reflect → Decide.
+
+Related projects:
+- Chrome extension: `~/Wait a Second_extension` stays the detector and enforcer inside Chrome.
+- Android app: `~/AndroidStudioProjects/WaitaSecond`.
+
+## Build and run
+
+Requires macOS 14+ and Swift 6. Works with **Xcode** (used on this Mac: Xcode 27.2, Swift 6.4.2)
+or with Command Line Tools alone. `scripts/toolchain.sh` picks Xcode automatically when
+`/Applications/Xcode.app` exists, by setting `DEVELOPER_DIR` for that script only, so no
+`sudo xcode-select` is needed. Each script prints the toolchain it chose.
+
+```bash
+./scripts/test.sh                      # unit tests (Swift Testing)
+./scripts/bundle.sh                    # builds build/WaitaSecondIsland.app (ad-hoc signed)
+open build/WaitaSecondIsland.app --args --demo
+```
+
+**In Xcode:** open `Package.swift` (there's no `.xcodeproj` to maintain). The schemes are
+`WaitaSecondIsland` (the app), `island-host` and `WaitaSecondIsland-Package` (all targets plus
+tests). ⌘U runs the tests. From the command line:
+
+```bash
+xcodebuild test -scheme WaitaSecondIsland-Package -destination 'platform=macOS' -derivedDataPath build/DerivedData
+```
+
+Running the app from Xcode skips the `.app` bundle. It still works (it sets itself to menu-bar
+only at launch), but Chrome's host path points at `build/WaitaSecondIsland.app`, so use
+`scripts/bundle.sh` to test the Chrome bridge.
+
+Connect it to Chrome once (the ID is shown at chrome://extensions with Developer mode on):
+
+```bash
+./scripts/install-host.sh <extension-id>   # writes ~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.waitasecond.island.json
+```
+
+Then reload the extension. From then on, Chrome starts `island-host` (inside the .app), which opens
+the island if it isn't running. Move the pointer onto the notch to show the controls.
+
+`--demo` simulates a Reels stretch, with a new reel every 6 s. Use the hourglass menu-bar icon to
+trigger "+1", stop scrolling, or quit. The focus session itself now comes from Chrome.
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `Sources/IslandCore/` | Pure logic, unit-tested: `FocusSnapshot` (countdown from timestamps, mirrors the extension's `timer.ts`), `Clock` (formatting), `NotchGeometry` (notch rect from `NSScreen` values) |
+| `Sources/WaitaSecondIsland/IslandPanelController.swift` | Borderless, non-activating, click-through `NSPanel` above the menu bar, on all Spaces and over full-screen apps; repositions when displays change |
+| `Sources/WaitaSecondIsland/IslandView.swift` | SwiftUI pill: wings either side of the notch, expanded "Today" row, "+1" pop and bounce |
+| `Sources/WaitaSecondIsland/IslandModel.swift` | Observable state: session snapshots from Chrome, hover, and demo doomscroll data |
+| `Sources/IslandCore/Bridge.swift`, `UnixSocket.swift` | Message contract with the extension, framing, socket helpers |
+| `Sources/WaitaSecondIsland/BridgeServer.swift` | The app's socket server: snapshots in, commands out |
+| `Sources/island-host/main.swift` | Native-messaging host: relays frames between Chrome (stdin/stdout) and the app socket |
+| `scripts/install-host.sh` | Registers the host with Chrome for one extension ID |
+| `scripts/bundle.sh`, `Resources/Info.plist` | Builds the `.app` (`LSUIElement`, ad-hoc `codesign -s -`) |
+
+## Built during the hackathon (Mac island)
+
+Everything in this repository was built during the hackathon, starting 10 November 2026.
+
+Status labels: **VERIFIED ON MAC** means run and checked on the MacBook Air (Mac17,3, macOS 26.6.2);
+**UNIT-TESTED** means covered by `scripts/test.sh` only; **NOT VERIFIED** means built but not yet checked.
+
+| Feature | Status |
+|---|---|
+| SwiftPM project, `.app` bundling, ad-hoc signing; builds with Xcode 27.2 or Command Line Tools | VERIFIED ON MAC (builds, signs, launches with both; 13 tests pass via `swift test` and `xcodebuild test`) |
+| Countdown maths from timestamps (pause-aware, never negative, rounds up) | UNIT-TESTED |
+| Notch geometry from `safeAreaInsets` / auxiliary top areas; no-notch fallback | UNIT-TESTED; window centred on the notch on this Mac (checked with `CGWindowListCopyWindowInfo`) |
+| Island visuals: resting pill, fake countdown, "+1" pop, 2.6 s expand to today's total | VERIFIED ON MAC (demo data; confirmed by the user on 10 Nov) |
+| Bridge contract (`IslandCore/Bridge.swift`): snapshot decoding, commands, Chrome's 4-byte framing | UNIT-TESTED |
+| Unix socket in an owner-only (0700) folder, with a same-user peer check | UNIT-TESTED |
+| `island-host` relay launched by Chrome; launches the app if it isn't running | VERIFIED ON MAC with a fake-Chrome script (app launched in 3.8 s, snapshot received, host exits when Chrome closes the port); rechecked with the Xcode build on 12 Nov |
+| Hover controls: Pause/Resume, +5 min, End (Strict: "End in Chrome…" opens the popup), quick Start | VERIFIED ON MAC with the live extension (confirmed by the user on 12 Nov) |
+| Live Chrome ↔ island connection | VERIFIED ON MAC (confirmed by the user on 12 Nov) |
+| Doomscroll model in the extension, 30-min quiet period | Not started |
+
+## Decisions (10 Nov 2026)
+
+- Keep the Chrome extension as the in-page detector and enforcer; the island is the ambient surface
+  and remote control. Bridge: Chrome Native Messaging.
+- Extension changes planned: the Android doomscroll model (videos, 20 s stretch grace, sticky
+  comments), the 30-minute Continue Anyway quiet period, and +5 min.
+- Grayscale: skipped for now.
+- Minimum macOS 14 Sonoma. SwiftPM package as the single build definition.
+- 12 Nov: Xcode 27.2 installed. Kept SwiftPM (Xcode opens `Package.swift` directly) instead of
+  adding an `.xcodeproj`, so there's one build setup and the scripts keep working without Xcode.
+- No viewfinder or capture-like icons (same rule as Android).

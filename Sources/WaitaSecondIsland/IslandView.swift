@@ -1,0 +1,213 @@
+import IslandCore
+import SwiftUI
+
+/// The black pill wrapped around the camera notch.
+///
+/// Resting: `[left wing] [notch gap] [right wing]`, the same height as the notch.
+///  - Doomscrolling: "12 reels" | camera | "4:30"   (this stretch)
+///  - Focus session: "● Study DBMS" | camera | "24:59"
+///  - Nothing going on: just the notch (black on black, so effectively invisible).
+/// Expanded rows drop out below: today's total for ~2.6 s after each new video, and the
+/// controls while the pointer is over the island.
+struct IslandView: View {
+    let model: IslandModel
+    @State private var bounce: CGFloat = 1
+
+    private let purple = Color(red: 0.46, green: 0.40, blue: 0.93)   // the extension's #7566ed
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let now = context.date
+            let wing = model.wingWidth
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    if wing > 0 {
+                        left(now: now).frame(width: wing, alignment: .leading).padding(.leading, IslandModel.wingPadding)
+                    }
+                    Color.clear.frame(width: model.notchWidth)   // the camera sits here
+                    if wing > 0 {
+                        right(now: now).frame(width: wing, alignment: .trailing).padding(.trailing, IslandModel.wingPadding)
+                    }
+                }
+                .frame(height: model.pillHeight)
+
+                if model.expanded, let scroll = model.scroll {
+                    Text(todayLine(scroll, now: now))
+                        .font(.system(size: 13, weight: .medium, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(.bottom, 10)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+                if model.hovered {
+                    controls
+                        .frame(height: IslandModel.controlsHeight)
+                        .padding(.bottom, 4)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            }
+            .background(
+                IslandShape(topFlare: 6, bottomRadius: model.expanded || model.hovered ? 20 : 12).fill(.black)
+            )
+            .overlay(alignment: .bottomLeading) { PlusOne(trigger: model.popCount).padding(.leading, IslandModel.wingPadding + 6) }
+            .scaleEffect(bounce, anchor: .top)
+            .onChange(of: model.popCount) { _, _ in
+                // Android: grow to 1.06 in 110 ms, then overshoot back to 1.
+                withAnimation(.easeOut(duration: 0.11)) { bounce = 1.06 }
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.45).delay(0.11)) { bounce = 1 }
+            }
+            .animation(.spring(response: 0.36, dampingFraction: 0.72), value: model.expanded)
+            .animation(.spring(response: 0.32, dampingFraction: 0.8), value: model.hovered)
+            .animation(.spring(response: 0.36, dampingFraction: 0.8), value: model.hasContent)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+    }
+
+    // MARK: - Wings
+
+    @ViewBuilder private func left(now: Date) -> some View {
+        if let scroll = model.scroll {
+            label("\(scroll.videos) \(scroll.platformNoun)")
+        } else if let s = model.session {
+            HStack(spacing: 6) {
+                Circle().fill(s.mode == .strict ? Color.orange : purple).frame(width: 7, height: 7)
+                label(s.topic).lineLimit(1).truncationMode(.tail)
+            }
+        } else {
+            label("Wait a Second").opacity(0.8)
+        }
+    }
+
+    @ViewBuilder private func right(now: Date) -> some View {
+        if let scroll = model.scroll {
+            label(Clock.elapsed(ms: now.epochMs - scroll.startedAt.epochMs))
+        } else if let s = model.session {
+            let time = Clock.countdown(ms: s.remainingMs(at: now))
+            if s.status == .paused { label("Ⅱ " + time).opacity(0.6) } else { label(time) }
+        } else {
+            HStack(spacing: 5) {
+                Circle().fill(model.connected ? Color.green : Color.gray).frame(width: 6, height: 6)
+                label(model.connected ? "Ready" : "Offline").opacity(0.8)
+            }
+        }
+    }
+
+    // MARK: - Controls (hover)
+
+    @ViewBuilder private var controls: some View {
+        if !model.connected {
+            caption("Open Chrome with Wait a Second to connect")
+        } else if let s = model.session {
+            HStack(spacing: 8) {
+                if s.status == .paused {
+                    IslandButton(title: "Resume", symbol: "play.fill") { model.send(.resume) }
+                } else {
+                    IslandButton(title: "Pause", symbol: "pause.fill") { model.send(.pause) }
+                }
+                IslandButton(title: "+5 min", symbol: "plus") { model.send(.extend) }
+                    .disabled(s.plannedDurationMinutes + 5 > 480)
+                // Strict: the extension opens its popup instead of ending (deliberate friction).
+                IslandButton(title: s.mode == .strict ? "End in Chrome…" : "End", symbol: "stop.fill") { model.send(.end) }
+            }
+        } else if let q = model.quickStart {
+            IslandButton(title: "Start \(q.topic) · \(Int(q.minutes)) min · \(q.mode == .strict ? "Strict" : "Light")",
+                         symbol: "play.fill") { model.send(.quickStart) }
+        } else {
+            IslandButton(title: "Open Wait a Second", symbol: "arrow.up.forward.app") { model.send(.openPopup) }
+        }
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
+            .foregroundStyle(.white)
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(text).font(.system(size: 12, weight: .medium, design: .rounded)).foregroundStyle(.white.opacity(0.7))
+    }
+
+    private func todayLine(_ scroll: IslandModel.ScrollStretch, now: Date) -> String {
+        let videos = scroll.todayVideosBefore + scroll.videos
+        let ms = scroll.todayMsBefore + (now.epochMs - scroll.startedAt.epochMs)
+        return "Today · \(videos) \(scroll.platformNoun) · \(Clock.elapsed(ms: ms))"
+    }
+}
+
+private struct IslandButton: View {
+    let title: String
+    let symbol: String
+    let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .labelStyle(.titleAndIcon)
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .lineLimit(1)
+                .foregroundStyle(.white.opacity(enabled ? 1 : 0.4))
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(Capsule().fill(.white.opacity(hovering && enabled ? 0.24 : 0.14)))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
+/// Notch-style outline: flush with the top of the screen, small outward flares at the top corners
+/// (so it blends into the bezel like the hardware notch), rounded bottom corners.
+struct IslandShape: Shape {
+    var topFlare: CGFloat
+    var bottomRadius: CGFloat
+
+    var animatableData: CGFloat {
+        get { bottomRadius }
+        set { bottomRadius = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let f = topFlare, r = min(bottomRadius, rect.height / 2)
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX - f, y: rect.minY))
+        p.addQuadCurve(to: CGPoint(x: rect.minX, y: rect.minY + f), control: CGPoint(x: rect.minX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - r))
+        p.addQuadCurve(to: CGPoint(x: rect.minX + r, y: rect.maxY), control: CGPoint(x: rect.minX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.maxX - r, y: rect.maxY))
+        p.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.maxY - r), control: CGPoint(x: rect.maxX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + f))
+        p.addQuadCurve(to: CGPoint(x: rect.maxX + f, y: rect.minY), control: CGPoint(x: rect.maxX, y: rect.minY))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// "+1" that pops out under the count, then drifts down and fades.
+private struct PlusOne: View {
+    let trigger: Int
+    @State private var offset: CGFloat = 0
+    @State private var opacity: Double = 0
+    @State private var scale: CGFloat = 0.4
+
+    var body: some View {
+        Text("+1")
+            .font(.system(size: 15, weight: .bold, design: .rounded))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8).padding(.vertical, 2)
+            .background(Capsule().fill(.black))
+            .scaleEffect(scale)
+            .opacity(opacity)
+            .offset(y: offset)
+            .onChange(of: trigger) { _, _ in play() }
+    }
+
+    private func play() {
+        offset = -14; opacity = 0; scale = 0.4
+        withAnimation(.spring(response: 0.26, dampingFraction: 0.55)) {
+            offset = 26; opacity = 1; scale = 1.15
+        }
+        withAnimation(.easeOut(duration: 0.42).delay(0.71)) {
+            offset = 36; opacity = 0; scale = 1
+        }
+    }
+}
