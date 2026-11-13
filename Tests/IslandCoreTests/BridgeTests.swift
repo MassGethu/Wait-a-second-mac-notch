@@ -142,3 +142,11 @@ import Testing
     let command = try #require(JSONSerialization.jsonObject(with: IslandCommand.extend.json(sessionID: "session-a")) as? [String: Any])
     #expect(command["sessionId"] as? String == "session-a")
 }
+
+@Test func helloAnnouncesTheBuild() throws {
+    let hello = try #require(JSONSerialization.jsonObject(with: Bridge.hello) as? [String: Any])
+    #expect(hello["v"] as? Int == Bridge.protocolVersion)
+    #expect(hello["type"] as? String == "HELLO")
+    #expect(hello["build"] as? Int == Bridge.build)
+    #expect(Bridge.build >= 2, "builds that answer MAC_ACTIVITY start at 2")
+}

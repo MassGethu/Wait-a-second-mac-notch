@@ -55,9 +55,11 @@ final class BridgeServer: @unchecked Sendable {
         source.setCancelHandler { close(fd) }
         client = (fd, source)
         source.resume()
-        onConnected(true)
+        // Say which build this is first, so the extension can tell an outdated island apart.
+        UnixSocket.writeAll(fd, Frame.encode(Bridge.hello))
         // Chrome may have sent snapshots while we weren't running: ask for the current one.
         UnixSocket.writeAll(fd, Frame.encode(IslandCommand.getSnapshot.json))
+        onConnected(true)
     }
 
     private func readClient(_ fd: Int32) {

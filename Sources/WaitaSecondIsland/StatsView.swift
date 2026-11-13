@@ -6,17 +6,18 @@ import SwiftUI
 // replaces phone usage ("unlocks" for pickups).
 
 private enum Palette {
-    static let background = Color(red: 0.055, green: 0.063, blue: 0.125)
-    static let card = Color(red: 0.094, green: 0.106, blue: 0.188)
-    static let line = Color.white.opacity(0.08)
-    static let purple = Color(red: 0.46, green: 0.40, blue: 0.93)
-    static let lilac = Color(red: 0.72, green: 0.60, blue: 1.0)
+    // Shared with the Chrome popup and the Android app (#0b0e18, #131826, #9c88f7, #7ed8be, #f2a15f).
+    static let background = Color(red: 0.043, green: 0.055, blue: 0.094)
+    static let card = Color(red: 0.075, green: 0.094, blue: 0.149)
+    static let line = Color.white.opacity(0.06)
+    static let purple = Color(red: 0.61, green: 0.53, blue: 0.97)
+    static let lilac = Color(red: 0.72, green: 0.64, blue: 1.0)
     static let blue = Color(red: 0.42, green: 0.61, blue: 1.0)
-    static let mint = Color(red: 0.35, green: 0.85, blue: 0.70)
-    static let amber = Color(red: 1.0, green: 0.72, blue: 0.30)
+    static let mint = Color(red: 0.49, green: 0.85, blue: 0.75)
+    static let amber = Color(red: 0.95, green: 0.63, blue: 0.37)
     static let reels = Color(red: 0.86, green: 0.38, blue: 0.62)
     static let shorts = Color(red: 0.98, green: 0.45, blue: 0.35)
-    static let secondary = Color.white.opacity(0.6)
+    static let secondary = Color.white.opacity(0.5)
 
     /// The phone's per-insight gradients (InsightsPanel.kt).
     static func gradient(_ kind: InsightKind) -> [Color] {
@@ -66,7 +67,7 @@ struct StatsPage: View {
     let model: StatsModel
     let tab: StatsView.Tab
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 12) {
             switch tab {
             case .statistics: StatisticsTab(model: model)
             case .insights: InsightsTab(model: model)
@@ -145,27 +146,29 @@ private struct StatisticsTab: View {
         let sum = { (f: (IslandStats.Day) -> Int) in selected.reduce(0) { $0 + f($1) } }
         let focusMs = selected.reduce(Int64(0)) { $0 + $1.focusMs }
         Card {
-            HStack {
-                SectionTitle("FOCUS", "Your attention, reclaimed")
+            HStack(alignment: .top) {
+                SectionTitle("Focus", Clock.duration(ms: focusMs))
                 Spacer()
-                Picker("", selection: $period) { ForEach(periods, id: \.0) { Text($0.1).tag($0.0) } }.labelsHidden().frame(width: 170)
+                Picker("", selection: $period) { ForEach(periods, id: \.0) { Text($0.1).tag($0.0) } }
+                    .labelsHidden().pickerStyle(.menu).buttonStyle(.borderless).fixedSize()
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .topLeading), count: 4), alignment: .leading, spacing: 14) {
-                Metric("Focus time", Clock.duration(ms: focusMs))
-                Metric("Attempts", "\(sum(\.attempts))")
-                Metric("Redirected", "\(sum(\.redirects))")
-                Metric("Continued", "\(sum(\.retyped))", note: "after retyping")
-                Metric("YouTube", "\(sum(\.youtube))", note: "attempts")
-                Metric("Instagram", "\(sum(\.instagram))", note: "attempts")
-                Metric("Sessions", "\(sum(\.lightSessions)) Light · \(sum(\.strictSessions)) Strict")
-                Metric("DM check-ins", "\(sum(\.dmCheckins))", note: "\(sum(\.dmWork)) work · \(sum(\.dmReturned)) back")
+            HStack(spacing: 32) {
+                Metric("Caught", "\(sum(\.attempts))")
+                Metric("Went back", "\(sum(\.redirects))", tint: Palette.mint)
+                Metric("Continued", "\(sum(\.retyped))")
             }
             Chart(stats.days.suffix(7), id: \.date) { day in
-                BarMark(x: .value("Day", shortDay(day.date)), y: .value("Minutes", Double(day.focusMs) / 60_000))
-                    .foregroundStyle(Palette.purple.gradient).cornerRadius(4)
+                BarMark(x: .value("Day", shortDay(day.date)), y: .value("Minutes", Double(day.focusMs) / 60_000), width: .ratio(0.5))
+                    .foregroundStyle(Palette.purple).cornerRadius(5)
             }
-            .chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) { v in AxisValueLabel { Text(Clock.duration(ms: Int64((v.as(Double.self) ?? 0) * 60_000))) } } }
-            .frame(height: 120)
+            .chartYAxis(.hidden)
+            .chartXAxis { AxisMarks { AxisValueLabel() } }
+            .frame(height: 100)
+            Text(["YouTube \(sum(\.youtube))", "Instagram \(sum(\.instagram))",
+                  "\(sum(\.lightSessions)) Light · \(sum(\.strictSessions)) Strict",
+                  sum(\.dmCheckins) > 0 ? "\(sum(\.dmCheckins)) check-ins (\(sum(\.dmWork)) work)" : nil]
+                    .compactMap { $0 }.joined(separator: "   ·   "))
+                .font(.caption).foregroundStyle(Palette.secondary)
         }
     }
 
@@ -173,21 +176,24 @@ private struct StatisticsTab: View {
         let today = stats.days.last
         let week = stats.days.suffix(7).reduce(Int64(0)) { $0 + $1.regainedMs }
         let r = stats.regained
+        let estimate = r.personalShortForm || r.personalOther
+            ? "Each Go Back is credited with your usual scroll stretch (\(Clock.duration(ms: r.shortFormMs))) and \(Clock.duration(ms: r.otherMs)) for other videos, from your own history."
+            : "Each Go Back is credited with \(Clock.duration(ms: r.shortFormMs)) until there’s enough of your own history."
         Card {
-            SectionTitle("TIME REGAINED", "≈ \(Clock.duration(ms: today?.regainedMs ?? 0)) regained today")
+            HStack(alignment: .top) {
+                SectionTitle("Time regained today", "≈ \(Clock.duration(ms: today?.regainedMs ?? 0))")
+                Image(systemName: "info.circle").foregroundStyle(Palette.secondary).help(estimate)
+                Spacer()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("This week").font(.caption).foregroundStyle(Palette.secondary)
+                    Text("≈ \(Clock.duration(ms: week))").font(.system(size: 17, weight: .semibold, design: .rounded)).foregroundStyle(Palette.mint)
+                }
+            }
             if let t = today, t.regainedRedirects > 0 {
                 Text(["\(t.regainedRedirects) Go \(t.regainedRedirects == 1 ? "Back" : "Backs")",
-                      t.videosSkipped > 0 ? "≈ \(t.videosSkipped) reels & shorts skipped" : nil].compactMap { $0 }.joined(separator: " · "))
-                    .font(.body.weight(.medium))
-            } else {
-                Text("Start a focus session. Each time you choose Go Back, the time you would have scrolled shows up here.")
-                    .foregroundStyle(Palette.secondary)
+                      t.videosSkipped > 0 ? "≈ \(t.videosSkipped) videos skipped" : nil].compactMap { $0 }.joined(separator: " · "))
+                    .font(.callout).foregroundStyle(Palette.secondary)
             }
-            Text("This week ≈ \(Clock.duration(ms: week))").font(.callout)
-            Text(r.personalShortForm || r.personalOther
-                 ? "Estimate: each Go Back is credited with your usual scroll stretch (\(Clock.duration(ms: r.shortFormMs))) and \(Clock.duration(ms: r.otherMs)) for other videos, from your own history."
-                 : "Estimate: each Go Back is credited with \(Clock.duration(ms: r.shortFormMs)) until there’s enough of your own history to personalise it.")
-                .font(.caption).foregroundStyle(Palette.secondary)
         }
     }
 
@@ -197,7 +203,7 @@ private struct StatisticsTab: View {
         let total = today?.totalMs ?? 0
         Card {
             HStack(alignment: .firstTextBaseline) {
-                SectionTitle("SCREEN TIME", Clock.duration(ms: total))
+                SectionTitle("Screen time today", Clock.duration(ms: total))
                 if let y = yesterday?.totalMs, y > 0, total > 0 {
                     ChangeChip(percent: Int((total - y) * 100 / y), caption: "vs yesterday")
                 }
@@ -205,18 +211,19 @@ private struct StatisticsTab: View {
                 if let f = today?.focusMs, f > 0 { Text("\(Clock.duration(ms: f)) during focus").font(.caption).foregroundStyle(Palette.mint) }
             }
             Chart(model.days.range(ending: model.today, count: 7), id: \.self) { key in
-                BarMark(x: .value("Day", shortDay(key)), y: .value("Minutes", Double(model.mac[key]?.totalMs ?? 0) / 60_000))
-                    .foregroundStyle(Palette.blue.gradient).cornerRadius(4)
+                BarMark(x: .value("Day", shortDay(key)), y: .value("Minutes", Double(model.mac[key]?.totalMs ?? 0) / 60_000), width: .ratio(0.5))
+                    .foregroundStyle(Palette.blue).cornerRadius(5)
             }
-            .chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) { v in AxisValueLabel { Text(Clock.duration(ms: Int64((v.as(Double.self) ?? 0) * 60_000))) } } }
-            .frame(height: 110)
-            HStack(spacing: 24) {
+            .chartYAxis(.hidden)
+            .chartXAxis { AxisMarks { AxisValueLabel() } }
+            .frame(height: 90)
+            HStack(spacing: 32) {
                 Metric("Unlocks", today.map { "\($0.pickups)" } ?? "–")
                 Metric("First unlock", today?.firstPickupMinute.map(InsightCopy.minuteLabel) ?? "–")
-                Metric("Late night", Clock.duration(ms: (yesterday?.hourly[23] ?? 0) + (today?.hourly[0..<5].reduce(0, +) ?? 0)), note: "11 pm – 5 am")
+                Metric("11 pm – 5 am", Clock.duration(ms: (yesterday?.hourly[23] ?? 0) + (today?.hourly[0..<5].reduce(0, +) ?? 0)))
             }
             HourHeatmap(title: "By hour today", values: today?.hourly.map(Double.init) ?? Array(repeating: 0, count: 24), color: Palette.blue)
-            let top = (today?.apps ?? [:]).filter { $0.value.foregroundMs >= 60_000 }.sorted { $0.value.foregroundMs > $1.value.foregroundMs }.prefix(5)
+            let top = (today?.apps ?? [:]).filter { $0.value.foregroundMs >= 60_000 }.sorted { $0.value.foregroundMs > $1.value.foregroundMs }.prefix(4)
             if top.isEmpty {
                 Text("Apps you use today appear here.").font(.callout).foregroundStyle(Palette.secondary)
             } else {
@@ -234,14 +241,14 @@ private struct StatisticsTab: View {
         let trend = DoomscrollTrend(stats: stats)
         Card {
             HStack(alignment: .firstTextBaseline) {
-                SectionTitle("REELS & SHORTS", "\(trend.weekVideos) this week")
+                SectionTitle("Reels & Shorts this week", "\(trend.weekVideos)")
                 if let c = trend.changePercent { ChangeChip(percent: c, caption: "vs last week") }
                 Spacer()
                 Picker("", selection: $doomDays) { Text("7 days").tag(7); Text("30 days").tag(30) }
                     .pickerStyle(.segmented).labelsHidden().frame(width: 150)
             }
             if !stats.trackingEnabled {
-                Text("The Doomscroll Counter is off. Turn it on from the island or the extension’s Statistics.")
+                Text("Counting is off. Turn it on from the island or the extension’s settings.")
                     .font(.callout).foregroundStyle(Palette.secondary)
             }
             Chart {
@@ -253,16 +260,18 @@ private struct StatisticsTab: View {
                 }
             }
             .chartForegroundStyleScale(["Reels": Palette.reels, "Shorts": Palette.shorts])
-            .frame(height: 130)
-            HStack(spacing: 24) {
+            .chartYAxis(.hidden)
+            .chartXAxis { AxisMarks { AxisValueLabel() } }
+            .frame(height: 100)
+            HStack(spacing: 32) {
                 Metric("Sec / video", trend.secondsPerVideo.map { "\($0)s" } ?? "–")
                 Metric("Avg stretch", trend.averageStretchMs.map { Clock.elapsed(ms: $0) } ?? "–")
                 Metric("Peak hour", trend.peakHour.map(InsightCopy.hourLabel) ?? "–")
-                Metric("In focus", trend.inFocusPercent.map { "\($0)%" } ?? "–", note: "this week")
+                Metric("In focus", trend.inFocusPercent.map { "\($0)%" } ?? "–")
             }
-            HourHeatmap(title: "When you scroll · last 14 days", values: trend.hourly.map(Double.init), color: Palette.lilac)
+            HourHeatmap(title: "When you scroll · 14 days", values: trend.hourly.map(Double.init), color: Palette.lilac)
             if trend.peakHour == nil {
-                Text("Fills in as you scroll. Hourly counts started with this update.").font(.caption).foregroundStyle(Palette.secondary)
+                Text("Fills in as you scroll.").font(.caption).foregroundStyle(Palette.secondary)
             }
         }
     }
@@ -281,20 +290,16 @@ private struct InsightsTab: View {
         let insights = model.insights
         let week = model.stats?.days.suffix(7).reduce(Int64(0)) { $0 + $1.regainedMs } ?? 0
         Card {
-            SectionTitle("YOUR ATTENTION", "Insights")
-            Text("Patterns from your own data, worked out on this Mac.").foregroundStyle(Palette.secondary)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("≈ \(Clock.duration(ms: week))").font(.system(size: 40, weight: .bold, design: .rounded))
-                Text("regained this week").foregroundStyle(Palette.secondary)
-            }
+            Text("Regained this week").font(.callout).foregroundStyle(Palette.secondary)
+            Text("≈ \(Clock.duration(ms: week))").font(.system(size: 40, weight: .bold, design: .rounded)).foregroundStyle(Palette.mint)
             Text(week > 0
-                 ? "That’s \(Clock.duration(ms: week)) back for \(topic(model.stats?.goal))."
-                 : "Your regained time appears here after your first Go Back.")
+                 ? "Back for \(topic(model.stats?.goal))."
+                 : "Appears after your first Go Back.").foregroundStyle(Palette.secondary)
         }
         let cards = insights.filter { $0.kind != .regainedWeek }.prefix(4)
-        Text("What stands out").font(.headline)
+        Text("What stands out").font(.headline).padding(.top, 4)
         if cards.isEmpty {
-            Card { Text("Insights appear as Wait a Second learns your patterns. Use your Mac normally for a day or two.").foregroundStyle(Palette.secondary) }
+            Card { Text("Insights appear after a day or two of normal use.").foregroundStyle(Palette.secondary) }
         } else {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                 ForEach(Array(cards.enumerated()), id: \.offset) { _, insight in InsightCard(insight: insight, model: model) }
@@ -321,7 +326,7 @@ private struct InsightsTab: View {
             return keys.compactMap { stats.day($0) }.map(f).reduce(0, +)
         }
         return Card {
-            SectionTitle("RECAP", "This week vs last week")
+            Text("This week vs last week").font(.headline)
             RecapRow(label: "Screen time / day", now: perDay(thisWeek, \.totalMs), before: perDay(lastWeek, \.totalMs), lowerIsBetter: true, format: Clock.duration)
             RecapRow(label: "Unlocks / day", now: perDay(thisWeek) { Int64($0.pickups) }, before: perDay(lastWeek) { Int64($0.pickups) }, lowerIsBetter: true) { "\($0)" }
             RecapRow(label: "Reels & shorts", now: browser(thisWeek) { Int64($0.videos) }, before: browser(lastWeek) { Int64($0.videos) }, lowerIsBetter: true) { "\($0)" }
@@ -337,7 +342,7 @@ private struct InsightCard: View {
     var body: some View {
         let copy = InsightCopy.text(insight, appName: model.appName, days: model.days)
         VStack(alignment: .leading, spacing: 6) {
-            Text(copy.title.uppercased()).font(.caption.weight(.bold)).opacity(0.85)
+            Text(copy.title).font(.caption.weight(.semibold)).opacity(0.8)
             Text(copy.value).font(.system(size: 30, weight: .bold, design: .rounded))
             Text(copy.message).font(.callout).fixedSize(horizontal: false, vertical: true)
             if insight.spark.count > 1 {
@@ -347,7 +352,7 @@ private struct InsightCard: View {
                 .chartXAxis(.hidden).chartYAxis(.hidden).frame(height: 32)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 140, alignment: .topLeading)
         .padding(16)
         .background(LinearGradient(colors: Palette.gradient(insight.kind), startPoint: .topLeading, endPoint: .bottomTrailing),
                     in: RoundedRectangle(cornerRadius: 18))
@@ -361,9 +366,8 @@ private struct Card<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) { content }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(18)
-            .background(Palette.card, in: RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).stroke(Palette.line))
+            .padding(20)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 16))
     }
 }
 
@@ -372,19 +376,19 @@ private struct SectionTitle: View {
     init(_ eyebrow: String, _ title: String) { self.eyebrow = eyebrow; self.title = title }
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(eyebrow).font(.caption.weight(.bold)).kerning(1.5).foregroundStyle(Palette.lilac)
-            Text(title).font(.system(size: 22, weight: .semibold, design: .rounded))
+            Text(eyebrow).font(.callout).foregroundStyle(Palette.secondary)
+            Text(title).font(.system(size: 28, weight: .semibold, design: .rounded).monospacedDigit())
         }
     }
 }
 
 private struct Metric: View {
-    let label: String, value: String, note: String?
-    init(_ label: String, _ value: String, note: String? = nil) { self.label = label; self.value = value; self.note = note }
+    let label: String, value: String, note: String?, tint: Color
+    init(_ label: String, _ value: String, note: String? = nil, tint: Color = .white) { self.label = label; self.value = value; self.note = note; self.tint = tint }
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
+            Text(value).font(.system(size: 18, weight: .semibold, design: .rounded).monospacedDigit()).foregroundStyle(tint)
             Text(label).font(.caption).foregroundStyle(Palette.secondary)
-            Text(value).font(.system(size: 17, weight: .semibold, design: .rounded).monospacedDigit())
             if let note { Text(note).font(.caption2).foregroundStyle(Palette.secondary) }
         }
     }
@@ -409,8 +413,8 @@ private struct HourHeatmap: View {
             Text(title).font(.caption).foregroundStyle(Palette.secondary)
             HStack(spacing: 3) {
                 ForEach(0..<24, id: \.self) { h in
-                    RoundedRectangle(cornerRadius: 3).fill(color.opacity(0.08 + 0.92 * (values[safe: h] ?? 0) / top))
-                        .frame(height: 22).help("\(InsightCopy.hourLabel(h))")
+                    RoundedRectangle(cornerRadius: 3).fill(color.opacity(0.07 + 0.93 * (values[safe: h] ?? 0) / top))
+                        .frame(height: 16).help("\(InsightCopy.hourLabel(h))")
                 }
             }
             HStack { ForEach(["12 am", "6 am", "12 pm", "6 pm"], id: \.self) { Text($0).font(.caption2).foregroundStyle(Palette.secondary); Spacer() } }
@@ -434,7 +438,7 @@ private struct AppRow: View {
                     Text("\(opens) \(opens == 1 ? "open" : "opens")").font(.caption).foregroundStyle(Palette.secondary).frame(width: 62, alignment: .trailing)
                 }
                 GeometryReader { g in
-                    Capsule().fill(Palette.blue.opacity(0.7)).frame(width: max(4, g.size.width * fraction), height: 4)
+                    Capsule().fill(Palette.blue.opacity(0.55)).frame(width: max(4, g.size.width * fraction), height: 3)
                 }.frame(height: 4)
             }
         }

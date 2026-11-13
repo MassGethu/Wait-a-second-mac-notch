@@ -55,7 +55,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             },
             onConnected: { [weak self] connected in
-                Task { @MainActor in model.connected = connected; self?.stats.connected = connected }
+                Task { @MainActor in
+                    model.connected = connected; self?.stats.connected = connected
+                    // Offer Mac screen time straight away instead of waiting to be asked; the extension
+                    // uploads it only when paired and ignores it otherwise.
+                    if connected { self?.sendMacActivity() }
+                }
             })
         do {
             try server.start()

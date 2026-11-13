@@ -4,6 +4,14 @@ import Foundation
 /// Keep the two in step; bump `protocolVersion` on both sides for breaking changes.
 public enum Bridge {
     public static let protocolVersion = 1
+    /// What this app can do, as one number. Raise it with each feature the extension depends on, and raise
+    /// `MIN_ISLAND_BUILD` in the extension to match, so an island left running from an older build is
+    /// reported as outdated instead of silently ignoring requests.
+    ///  1: snapshots and commands · 2: Mac screen time (MAC_ACTIVITY), Apple model answers (AI_RESULT)
+    public static let build = 2
+
+    /// First frame on every connection: `{"v":1,"type":"HELLO","build":2}`.
+    public static var hello: Data { Data(#"{"v":\#(protocolVersion),"type":"HELLO","build":\#(build)}"#.utf8) }
     public static let hostName = "com.waitasecond.island"
 
     /// `~/Library/Application Support/WaitaSecondIsland/island.sock`: the app listens, the host connects.
