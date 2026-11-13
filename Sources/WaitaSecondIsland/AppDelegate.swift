@@ -35,6 +35,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     // Log the state only, never the goal text.
                     NSLog("[island] snapshot: session=%@ mode=%@", snapshot.session == nil ? "none" : "active", snapshot.session?.mode.rawValue ?? "-")
                     Task { @MainActor in model.apply(snapshot) }
+                case .aiRequest(let request):
+                    Task { [weak self] in
+                        let text = await MacLanguageModel.respond(system: request.system, user: request.user)
+                        await MainActor.run { self?.bridge?.sendPayload(request.result(text)) }
+                    }
                 case .requestMacActivity:
                     Task { @MainActor in self?.sendMacActivity() }
                 case .combinedStats(let summary):

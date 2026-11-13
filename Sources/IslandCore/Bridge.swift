@@ -107,9 +107,11 @@ public enum IslandMessage: Equatable, Sendable {
     case stats(IslandStats)
     case requestMacActivity
     case combinedStats(CombinedStats?)
+    case aiRequest(AiRequest)
 
     public static func decode(_ data: Data) -> IslandMessage? {
         if let s = IslandSnapshot.decode(data) { return .snapshot(s) }
+        if let r = AiRequest.decode(data) { return .aiRequest(r) }
         if let s = IslandStats.decode(data) { return .stats(s) }
         if let sync = try? JSONDecoder().decode(SyncBridgeEnvelope.self, from: data), sync.v == Bridge.protocolVersion {
             if sync.type == "REQUEST_MAC_ACTIVITY" { return .requestMacActivity }
@@ -177,5 +179,30 @@ public struct FrameReader: Sendable {
             buffer = Data(buffer.dropFirst(4 + length))
         }
         return frames
+    }
+}
+
+/// Extension → island: run one prompt on the Mac's on-device model (Apple Foundation Models) when
+/// Chrome has no built-in model. Answered with `AI_RESULT` carrying the same `id` and the text, or
+/// `null` when the Mac can't answer. Nothing is stored or logged; the Mac model stays on the Mac.
+public struct AiRequest: Decodable, Equatable, Sendable {
+    public static let maxPromptLength = 2_000
+    public var v: Int
+    public var type: String
+    public var id: String
+    public var system: String
+    public var user: String
+
+    public static func decode(_ data: Data) -> AiRequest? {
+        guard let r = try? JSONDecoder().decode(AiRequest.self, from: data), r.v == Bridge.protocolVersion,
+              r.type == "AI_REQUEST", !r.id.isEmpty, r.id.count <= 64,
+              r.system.count <= maxPromptLength, r.user.count <= maxPromptLength, !r.user.isEmpty else { return nil }
+        return r
+    }
+
+    /// The reply frame for this request.
+    public func result(_ text: String?) -> Data {
+        let message: [String: Any] = ["v": Bridge.protocolVersion, "type": "AI_RESULT", "id": id, "text": text ?? NSNull()]
+        return (try? JSONSerialization.data(withJSONObject: message)) ?? Data()
     }
 }

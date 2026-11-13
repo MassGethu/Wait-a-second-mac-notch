@@ -15,6 +15,19 @@ import Testing
         #expect(try whole.append(stream) == [a, b])
     }
 
+    @Test func decodesAiRequestsAndBuildsResults() throws {
+        let json = #"{"v":1,"type":"AI_REQUEST","id":"r1","system":"Answer with one word.","user":"Is this YES?"}"#
+        guard case .aiRequest(let request)? = IslandMessage.decode(Data(json.utf8)) else { Issue.record("not decoded"); return }
+        #expect(request.id == "r1")
+        let reply = try #require(JSONSerialization.jsonObject(with: request.result("YES")) as? [String: Any])
+        #expect(reply["type"] as? String == "AI_RESULT" && reply["id"] as? String == "r1" && reply["text"] as? String == "YES")
+        let none = try #require(JSONSerialization.jsonObject(with: request.result(nil)) as? [String: Any])
+        #expect(none["text"] is NSNull)
+        let long = String(repeating: "a", count: AiRequest.maxPromptLength + 1)
+        #expect(AiRequest.decode(Data(#"{"v":1,"type":"AI_REQUEST","id":"r2","system":"","user":"\#(long)"}"#.utf8)) == nil)
+        #expect(AiRequest.decode(Data(#"{"v":1,"type":"AI_REQUEST","id":"","system":"","user":"x"}"#.utf8)) == nil)
+    }
+
     @Test func lengthIsLittleEndian() {
         #expect([UInt8](Frame.encode(Data([0x41]))) == [1, 0, 0, 0, 0x41])
     }

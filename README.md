@@ -103,6 +103,7 @@ Status labels: **VERIFIED ON MAC** means run and checked on the MacBook Air (Mac
 | Statistics + Insights window (Stats button on the island, menu ⌘S): period picker, focus totals, Light/Strict, DM check-ins, time regained, screen time + top 5 apps, Reels/Shorts 7/30 days, heatmaps, Insights cards, week recap | UNIT-TESTED (engine); VERIFIED ON MAC by screenshot with sample history run through the extension's real code; live data NOT VERIFIED |
 | One Chrome at a time: the first host wins and others back off (1 s → 30 s), so two Chrome profiles can't flap the island | UNIT-TESTED (backoff); found and fixed during testing |
 | Messaging check-in: the island opens on its own ("● Messages · 10 min", "Is this for <goal>?") with "Yes, for work (+10 min)" / "Take me back"; either the island or the page answers it | UNIT-TESTED (decoding and commands here; worker flow in the extension); VERIFIED ON MAC with a fake-Chrome snapshot (12 Nov): opens on its own, and the user's click on "Yes, for work" sent `DM_WORK` over the bridge; live Chrome NOT VERIFIED |
+| On-device AI for Chrome: the extension sends `AI_REQUEST` (one prompt) when Chrome has no built-in model; the app answers `AI_RESULT` with Apple Foundation Models (macOS 26, Apple Intelligence on), or null. Nothing is stored or logged. `MacLanguageModel.swift`, `AiRequest` in `Bridge.swift` | UNIT-TESTED (decoding, limits, reply frame); VERIFIED ON MAC over a test socket (13 Nov) |
 
 ## Decisions (10 Nov 2026)
 
