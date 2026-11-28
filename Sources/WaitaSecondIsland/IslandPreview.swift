@@ -81,7 +81,7 @@ enum IslandPreview {
             model.tab = tab
             try write(tab.rawValue.lowercased())
         }
-        model.tab = .media
+        model.tab = .home
         model.nowPlaying = nil
         try write("empty")
         model.hovered = false

@@ -32,14 +32,15 @@ import Testing
         #expect(compact > notchWidth)
         #expect(!model.needsClock)
         #expect(IslandModel.Tab.allCases.first == .focus)
-        #expect(model.tab == .focus)
-        model.tab = .media
+        #expect(model.tab == .home)
         model.beginHover()
         #expect(model.pillWidth > compact)
-        #expect(model.rows(at: Date()) == [.media, .utilities, .tabs])
+        #expect(model.rows(at: Date()) == [.media, .utilities])
         #expect(model.needsClock)
+        model.menuOpen = true
+        #expect(model.rows(at: Date()) == [.navigation])
         model.tab = .shelf
-        #expect(model.rows(at: Date()) == [.shelf, .tabs])
+        #expect(model.rows(at: Date()) == [.shelf])
         #expect(!model.needsClock)
     }
 }

@@ -49,6 +49,23 @@ struct IslandView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(model.hovered ? "Toggle island" : "Open island")
 
+                .overlay(alignment: .leading) {
+                    if model.hovered && model.dmCheckin == nil {
+                        Button { model.menuOpen.toggle() } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: model.menuOpen ? "xmark" : "line.3.horizontal")
+                                Text(model.tab.rawValue)
+                            }
+                            .font(.system(size: 12, weight: .semibold))
+                            .padding(.horizontal, 9).frame(height: 24)
+                            .background(.white.opacity(0.10), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.leading, IslandModel.wingPadding)
+                        .accessibilityLabel(model.menuOpen ? "Close navigation" : "Open navigation, current page \(model.tab.rawValue)")
+                    }
+                }
+
                 if model.expanded, let scroll = model.scrolling(at: now) {
                     Text(todayLine(scroll, now: now))
                         .font(.system(size: 13, weight: .medium, design: .rounded).monospacedDigit())
@@ -93,9 +110,7 @@ struct IslandView: View {
 
     @ViewBuilder private func headerLeading(now: Date) -> some View {
         if model.hovered && model.dmCheckin == nil {
-            Label(model.previewMode ? "Preview" : "Island", systemImage: "capsule.tophalf.filled")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.62))
+            Color.clear
         } else if model.hasContent || model.expanded || model.noticeUntil != nil {
             left(now: now)
         } else {
@@ -246,8 +261,8 @@ struct IslandView: View {
                     }
                 }.padding(.horizontal, 16)
             }
-        case .tabs:
-            tabBar()
+        case .navigation:
+            pageMenu()
         case .media:
             mediaRow(now: now)
         case .mediaEmpty:

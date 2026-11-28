@@ -65,7 +65,7 @@ extension IslandModel.Tab {
     var symbol: String {
         switch self {
         case .focus: "hourglass"
-        case .media: "waveform"
+        case .home: "house"
         case .shelf: "tray"
         case .clipboard: "document.on.clipboard"
         case .controls: "switch.2"
@@ -119,30 +119,23 @@ extension IslandView {
 
     // MARK: Rows
 
-    func tabBar() -> some View {
-        HStack(spacing: 3) {
-            ForEach(IslandModel.Tab.allCases, id: \.self) { tab in
-                let selected = model.tab == tab
-                Button { model.tab = tab } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: tab.symbol)
-                        Text(tab.rawValue)
+    func pageMenu() -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 2), spacing: 4) {
+            ForEach(IslandModel.Tab.allCases, id: \.self) { page in
+                Button { model.tab = page } label: {
+                    HStack {
+                        Label(page.rawValue, systemImage: page.symbol)
+                        Spacer()
+                        if page == model.tab { Image(systemName: "checkmark") }
                     }
-                    .font(.system(size: 11, weight: selected ? .semibold : .medium))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 26)
-                    .foregroundStyle(selected ? Color.white : .white.opacity(0.56))
-                    .background(.white.opacity(selected ? 0.13 : 0), in: Capsule())
-                    .contentShape(Capsule())
+                    .font(.system(size: 12, weight: .medium))
+                    .padding(.horizontal, 10).frame(height: 28)
+                    .background(.white.opacity(page == model.tab ? 0.14 : 0.06), in: RoundedRectangle(cornerRadius: 7))
                 }
                 .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityAddTraits(page == model.tab ? .isSelected : [])
             }
-        }
-        .padding(3)
-        .background(.white.opacity(0.055), in: Capsule())
-        .padding(.horizontal, 16)
-        .accessibilityElement(children: .contain)
+        }.padding(.horizontal, 16)
     }
 
     func mediaRow(now: Date) -> some View {
@@ -272,9 +265,9 @@ struct LevelBar: View {
                     Capsule().fill(tint).frame(width: max(4, geo.size.width * clamped))
                 }
             }
-            .frame(width: 64, height: 5)
+            .frame(width: 72, height: 6)
             Text("\(Int((clamped * 100).rounded()))")
-                .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.85))
                 .frame(width: 24, alignment: .trailing)
         }

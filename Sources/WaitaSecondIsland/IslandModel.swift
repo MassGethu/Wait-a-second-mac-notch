@@ -49,7 +49,7 @@ final class IslandModel {
     /// Briefly true after each "+1": the island expands to show today's total.
     var expanded = false
     /// The pointer is over the island: show the controls row.
-    var hovered = false
+    var hovered = false { didSet { if !hovered { menuOpen = false } } }
     /// Changes on every new video so the view can replay the "+1" pop.
     var popCount = 0
 
@@ -74,8 +74,9 @@ final class IslandModel {
     }
 
     /// The hover panel's pages.
-    enum Tab: String, CaseIterable, Hashable { case focus = "Focus", media = "Media", shelf = "Shelf", clipboard = "Clips", controls = "Controls" }
-    var tab: Tab = .focus
+    enum Tab: String, CaseIterable, Hashable { case focus = "Focus", home = "Home", shelf = "Shelf", clipboard = "Clips", controls = "Controls" }
+    var tab: Tab = .home { didSet { menuOpen = false } }
+    var menuOpen = false
     let clipboard = IslandClipboard()
     let agent = AgentActivity()
     var composeSession: () -> Void = {}
@@ -126,11 +127,11 @@ final class IslandModel {
     /// One row below the notch. The view draws them in this order; the panel's hover area adds up their heights.
     enum Row: Hashable {
         case checkin, notice, today, controls, tracking, next
-        case agents, tabs, media, mediaEmpty, utilities, shelf, clipboard, sliders, toggles
+        case agents, navigation, media, mediaEmpty, utilities, shelf, clipboard, sliders, toggles
         var height: CGFloat {
             switch self {
             case .agents: 30
-            case .tabs: 44
+            case .navigation: 106
             case .utilities: 53
             case .clipboard: 150
             case .shelf: 126
@@ -165,6 +166,7 @@ final class IslandModel {
     func rows(at now: Date) -> [Row] {
         if dmCheckin != nil { return [.checkin] }
         if !hovered { return showsNotice(at: now) ? [.notice] : [] }
+        if menuOpen { return [.navigation] }
         var rows: [Row] = []
         switch tab {
         case .focus:
@@ -172,7 +174,7 @@ final class IslandModel {
             rows.append(.controls)
             if offersTracking { rows.append(.tracking) }
             if connected, session == nil, nextSchedule != nil { rows.append(.next) }
-        case .media:
+        case .home:
             rows += [nowPlaying == nil ? .mediaEmpty : .media, .utilities]
         case .clipboard:
             rows.append(.clipboard)
@@ -182,7 +184,6 @@ final class IslandModel {
             rows += [.sliders, .toggles]
         }
         if agent.latest != nil { rows.append(.agents) }
-        rows.append(.tabs)
         return rows
     }
 
@@ -214,6 +215,10 @@ final class IslandModel {
         if !expanded, hud == nil, visibleSession == nil, doomscroll?.since == nil, nowPlaying?.playing == true {
             return max(110, notchWidth + 90)
         }
+        switch hud {
+        case .volume, .brightness: return max(264, notchWidth + 244)
+        default: break
+        }
         if expanded || hud != nil || hasContent { return max(250, notchWidth + 220) }
         return notchWidth > 0 ? notchWidth : 96
     }
@@ -222,7 +227,7 @@ final class IslandModel {
 
     var needsClock: Bool {
         agent.latest != nil || visibleSession != nil || doomscroll?.since != nil || intervention != nil ||
-        (hovered && tab == .media && nowPlaying?.playing == true)
+        (hovered && tab == .home && nowPlaying?.playing == true)
     }
 
     // MARK: Snapshots

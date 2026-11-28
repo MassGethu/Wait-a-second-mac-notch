@@ -47,7 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         island = controller
         // Debug: open the hover panel on a tab without the pointer, e.g. `--hover Controls`.
         if let i = CommandLine.arguments.firstIndex(of: "--hover"), i + 1 < CommandLine.arguments.count,
-           let tab = IslandModel.Tab(rawValue: CommandLine.arguments[i + 1]) {
+           let tab = IslandModel.Tab(rawValue: CommandLine.arguments[i + 1] == "Media" ? "Home" : CommandLine.arguments[i + 1]) {
             model.tab = tab
             model.hovered = true
             model.pinnedHover = true
