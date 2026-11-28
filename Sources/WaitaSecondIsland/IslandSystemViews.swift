@@ -100,10 +100,9 @@ extension IslandView {
     }
 
     func mediaLeft(_ np: NowPlaying) -> some View {
-        HStack(spacing: 6) {
-            Artwork(image: model.artwork, sample: model.previewMode, size: 20, radius: 5)
-            systemLabel(np.title).lineLimit(1).truncationMode(.tail)
-        }
+        Artwork(image: model.artwork, sample: model.previewMode, size: 20, radius: 5)
+            .help("\(np.title) · \(np.artist)")
+            .accessibilityLabel("Playing \(np.title) by \(np.artist)")
     }
 
     func mediaRight() -> some View {

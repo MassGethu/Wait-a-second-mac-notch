@@ -181,6 +181,9 @@ final class IslandModel {
     /// Keep one source of sizing for SwiftUI and the AppKit hit region, including notchless displays.
     var pillWidth: CGFloat {
         if hovered || dmCheckin != nil || noticeUntil != nil { return max(464, notchWidth + 236) }
+        if !expanded, hud == nil, session == nil, doomscroll?.since == nil, nowPlaying?.playing == true {
+            return max(110, notchWidth + 90)
+        }
         if expanded || hud != nil || hasContent { return max(250, notchWidth + 220) }
         return max(96, notchWidth + 48)
     }
