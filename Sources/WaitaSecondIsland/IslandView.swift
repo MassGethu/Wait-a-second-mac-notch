@@ -147,7 +147,10 @@ struct IslandView: View {
         } else if !model.hovered, let hud = model.hud {
             hudLeft(hud)
         } else if let run = model.agent.latest {
-            AgentGlyph(name: run.name)
+            HStack(spacing: 3) {
+                AgentGlyph(name: run.name)
+                if model.agent.active.count > 1 { label("×\(model.agent.active.count)") }
+            }
         } else if let scroll = model.scrolling(at: now) {
             label(scroll.count(scroll.videos))
         } else if let s = model.visibleSession {
@@ -226,6 +229,18 @@ struct IslandView: View {
         case .tracking:
             // The counter is opt-in; offer it where its absence is noticed.
             IslandButton(title: "Count Reels & Shorts", symbol: "plus.circle") { model.send(.enableTracking) }
+        case .agents:
+            ScrollView(.horizontal) {
+                HStack(spacing: 12) {
+                    ForEach(model.agent.active, id: \.key) { entry in
+                        HStack(spacing: 4) {
+                            AgentGlyph(name: entry.value.name)
+                            Text(entry.value.name)
+                            Text(entry.value.started, style: .timer).monospacedDigit()
+                        }.font(.caption)
+                    }
+                }.padding(.horizontal, 16)
+            }
         case .tabs:
             tabBar()
         case .media:

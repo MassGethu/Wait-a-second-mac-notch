@@ -69,7 +69,7 @@ final class IslandModel {
     private(set) var hud: HUD?
 
     enum HUD: Equatable {
-        case agentDone(String)
+        case agentDone(String), unavailable(String)
         case volume(Float, muted: Bool), brightness(Float), charging(Int), onBattery(Int), lowBattery(Int), charged
     }
 
@@ -126,9 +126,10 @@ final class IslandModel {
     /// One row below the notch. The view draws them in this order; the panel's hover area adds up their heights.
     enum Row: Hashable {
         case checkin, notice, today, controls, tracking, next
-        case tabs, media, mediaEmpty, utilities, shelf, clipboard, sliders, toggles
+        case agents, tabs, media, mediaEmpty, utilities, shelf, clipboard, sliders, toggles
         var height: CGFloat {
             switch self {
+            case .agents: 30
             case .tabs: 44
             case .utilities: 53
             case .clipboard: 150
@@ -180,6 +181,7 @@ final class IslandModel {
         case .controls:
             rows += [.sliders, .toggles]
         }
+        if agent.latest != nil { rows.append(.agents) }
         rows.append(.tabs)
         return rows
     }
@@ -208,7 +210,7 @@ final class IslandModel {
     /// Keep one source of sizing for SwiftUI and the AppKit hit region, including notchless displays.
     var pillWidth: CGFloat {
         if hovered || dmCheckin != nil || noticeUntil != nil { return max(464, notchWidth + 236) }
-        if agent.latest != nil && !expanded && hud == nil { return max(140, notchWidth + 128) }
+        if agent.latest != nil && !expanded && hud == nil { return max(140, notchWidth + (agent.active.count > 1 ? 164 : 128)) }
         if !expanded, hud == nil, visibleSession == nil, doomscroll?.since == nil, nowPlaying?.playing == true {
             return max(110, notchWidth + 90)
         }

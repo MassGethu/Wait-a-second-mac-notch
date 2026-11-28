@@ -161,4 +161,4 @@ Use **Focus → New session** to choose a goal, minutes and Light or Strict mode
 
 Run `python3 scripts/install-agent-hooks.py` after building to register Codex and Claude Code turn events. Review the new hooks in Codex if prompted. Keep the island running and allow notifications for completion banners. Other CLI agents can run a single job through `scripts/island-run <agent> [arguments...]`; the timer covers that command's lifetime.
 
-The idle island fits the camera cutout. During a turn the left wing displays the agent and the right wing shows elapsed time. Volume and brightness produce an island HUD only when the island consumes the key. Use **Enable Media Key HUD…** in its menu to grant Accessibility access. A keyboard or output device the island cannot control keeps the native HUD.
+The idle island fits the camera cutout. During a turn the left wing displays the agent and the right wing shows elapsed time. Volume and brightness produce an island HUD only when the island consumes the key. Use **Enable Media Key HUD…** in its menu to grant Accessibility access. While interception is active, unsupported audio or display routes show Unavailable in the island.

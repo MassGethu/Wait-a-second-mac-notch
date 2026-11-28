@@ -20,6 +20,7 @@ extension IslandModel.HUD {
         case .charging: return "bolt.fill"
         case .onBattery(let p): return Self.batterySymbol(p)
         case .lowBattery: return "battery.25percent"
+        case .unavailable: return "nosign"
         case .agentDone: return "checkmark.circle.fill"
         case .charged: return "battery.100percent.bolt"
         }
@@ -32,6 +33,7 @@ extension IslandModel.HUD {
         case .charging: return "Charging"
         case .onBattery: return "On battery"
         case .lowBattery: return "Low battery"
+        case .unavailable(let control): return control
         case .agentDone(let name): return name
         case .charged: return "Charged"
         }
@@ -43,6 +45,7 @@ extension IslandModel.HUD {
         case .brightness: return sunYellow
         case .charging, .charged, .agentDone: return mint
         case .onBattery: return .white
+        case .unavailable: return .secondary
         case .lowBattery: return alertRed
         }
     }
@@ -94,6 +97,7 @@ extension IslandView {
                 systemLabel("\(p)%")
                 BatteryGlyph(percent: p, charging: hud == .charging(p), tint: hud.tint)
             }
+        case .unavailable: systemLabel("Unavailable")
         case .agentDone: systemLabel("Finished")
         case .charged:
             HStack(spacing: 5) {

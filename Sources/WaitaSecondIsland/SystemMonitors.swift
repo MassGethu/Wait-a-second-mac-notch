@@ -590,6 +590,12 @@ final class SystemServices {
 
     func start(model: IslandModel) {
         let step: Float = 1.0 / 16   // the same steps as the macOS keys
+        keys.unavailable = { [weak model] key in
+            switch key {
+            case .volumeDown, .volumeUp, .mute: model?.flash(.unavailable("Volume"))
+            case .brightnessDown, .brightnessUp: model?.flash(.unavailable("Brightness"))
+            }
+        }
         keys.onKey = { [weak self, weak model] key in
             guard let self, let model else { return false }
             switch key {
@@ -614,7 +620,7 @@ final class SystemServices {
         audio.onChange = { [weak model] volume, muted in
             model?.volume = volume
             model?.muted = muted
-            // Only consumed hardware keys own an island HUD.
+
         }
         brightness.onChange = { [weak model] level in
             model?.brightness = level
@@ -673,12 +679,12 @@ final class SystemServices {
 
 // MARK: - Media keys (replaces the macOS volume / brightness popups)
 
-/// Handles plain media keys only when the device accepts the change. Modified shortcuts and
-/// unsupported routes stay with macOS. The status menu is the only place that prompts for access.
+/// Owns plain media keys at the user-session tap. Modified system shortcuts retain their normal behavior.
 @MainActor
 final class MediaKeyInterceptor {
     enum Key: Hashable { case volumeUp, volumeDown, mute, brightnessUp, brightnessDown }
     var onKey: (Key) -> Bool = { _ in false }
+    var unavailable: (Key) -> Void = { _ in }
     fileprivate var handledKeys: Set<Key> = []
     nonisolated(unsafe) fileprivate static var current: MediaKeyInterceptor?
     nonisolated(unsafe) fileprivate static var tap: CFMachPort?
@@ -686,7 +692,7 @@ final class MediaKeyInterceptor {
 
     func start() {
         Self.current = self
-        _ = install()
+        if !install() { requestAccess() }
     }
 
     var isInstalled: Bool { Self.tap != nil }
@@ -709,7 +715,7 @@ final class MediaKeyInterceptor {
         if Self.tap != nil { return true }
         guard AXIsProcessTrusted() else { return false }
         let mask = CGEventMask(1 << 14) | CGEventMask(1 << CGEventType.keyDown.rawValue) | CGEventMask(1 << CGEventType.keyUp.rawValue)
-        guard let tap = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap, options: .defaultTap,
+        guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
                                           eventsOfInterest: mask, callback: mediaKeyCallback, userInfo: nil) else { return false }
         Self.tap = tap
         CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
@@ -751,7 +757,8 @@ private func mediaKeyCallback(proxy: CGEventTapProxy, type: CGEventType, event: 
     let consumed = MainActor.assumeIsolated {
         guard let interceptor = MediaKeyInterceptor.current else { return false }
         if !down { return interceptor.handledKeys.remove(key) != nil }
-        guard plainKey, interceptor.onKey(key) else { return false }
+        guard plainKey else { return false }
+        if !interceptor.onKey(key) { interceptor.unavailable(key) }
         interceptor.handledKeys.insert(key)
         return true
     }
