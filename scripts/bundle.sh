@@ -16,7 +16,9 @@ cp "$BINDIR/WaitaSecondIsland" "$APP/Contents/MacOS/WaitaSecondIsland"
 cp "$BINDIR/island-host" "$APP/Contents/MacOS/island-host"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 
-# Ad-hoc signature ("-"): enough to run locally; not notarised.
+# Set ISLAND_SIGN_IDENTITY to a signing identity from your Keychain to retain a
+# certificate-backed identity between builds. Local builds default to ad hoc.
+SIGN_IDENTITY=${ISLAND_SIGN_IDENTITY:--}
 codesign --force --sign - "$APP/Contents/MacOS/island-host"
 codesign --force --sign - "$APP"
 codesign --verify --verbose=1 "$APP"

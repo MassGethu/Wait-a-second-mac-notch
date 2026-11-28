@@ -178,7 +178,12 @@ struct IslandView: View {
         } else if !model.hovered, let hud = model.hud {
             hudRight(hud)
         } else if let run = model.agent.latest {
-            label(Clock.elapsed(ms: Int64(max(0, now.timeIntervalSince(run.started)) * 1000)))
+            HStack(spacing: 6) {
+                if let track = model.nowPlaying, track.playing {
+                    mediaRight().help("\(track.title) · \(track.artist)").accessibilityLabel("Music playing")
+                }
+                label(Clock.elapsed(ms: Int64(max(0, now.timeIntervalSince(run.started)) * 1000)))
+            }
         } else if let scroll = model.scrolling(at: now) {
             label(Clock.elapsed(ms: scroll.stretchMs(at: now.epochMs)))
         } else if let s = model.visibleSession {

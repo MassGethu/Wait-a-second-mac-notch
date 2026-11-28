@@ -74,8 +74,8 @@ final class IslandModel {
     }
 
     /// The hover panel's pages.
-    enum Tab: String, CaseIterable, Hashable { case media = "Media", shelf = "Shelf", clipboard = "Clips", controls = "Controls", focus = "Focus" }
-    var tab: Tab = .media
+    enum Tab: String, CaseIterable, Hashable { case focus = "Focus", media = "Media", shelf = "Shelf", clipboard = "Clips", controls = "Controls" }
+    var tab: Tab = .focus
     let clipboard = IslandClipboard()
     let agent = AgentActivity()
     var composeSession: () -> Void = {}
@@ -210,7 +210,7 @@ final class IslandModel {
     /// Keep one source of sizing for SwiftUI and the AppKit hit region, including notchless displays.
     var pillWidth: CGFloat {
         if hovered || dmCheckin != nil || noticeUntil != nil { return max(464, notchWidth + 236) }
-        if agent.latest != nil && !expanded && hud == nil { return max(140, notchWidth + (agent.active.count > 1 ? 164 : 128)) }
+        if agent.latest != nil && !expanded && hud == nil { return max(140, notchWidth + (agent.active.count > 1 || nowPlaying?.playing == true ? 176 : 128)) }
         if !expanded, hud == nil, visibleSession == nil, doomscroll?.since == nil, nowPlaying?.playing == true {
             return max(110, notchWidth + 90)
         }

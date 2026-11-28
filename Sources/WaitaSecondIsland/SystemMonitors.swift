@@ -688,39 +688,48 @@ final class MediaKeyInterceptor {
     fileprivate var handledKeys: Set<Key> = []
     nonisolated(unsafe) fileprivate static var current: MediaKeyInterceptor?
     nonisolated(unsafe) fileprivate static var tap: CFMachPort?
-    private var activationObserver: NSObjectProtocol?
+    private var retry: Timer?
 
     func start() {
         Self.current = self
         if !install() { requestAccess() }
     }
 
-    var isInstalled: Bool { Self.tap != nil }
+    var isInstalled: Bool { Self.tap.map { CFMachPortIsValid($0) && CGEvent.tapIsEnabled(tap: $0) } ?? false }
 
     func requestAccess() {
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-        guard !install(), activationObserver == nil else { return }
-        let center = NSWorkspace.shared.notificationCenter
-        activationObserver = center.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
-                                               object: nil, queue: .main) { [weak self] _ in
+        guard !install(), retry == nil else { return }
+        // System Settings may remain in front after permission is granted.
+        retry = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.install(), let observer = self.activationObserver else { return }
-                NSWorkspace.shared.notificationCenter.removeObserver(observer)
-                self.activationObserver = nil
+                if let self, self.install() {
+                    self.retry?.invalidate()
+                    self.retry = nil
+                }
             }
         }
+        retry?.tolerance = 1
     }
 
     private func install() -> Bool {
-        if Self.tap != nil { return true }
-        guard AXIsProcessTrusted() else { return false }
+        if let tap = Self.tap, CFMachPortIsValid(tap) {
+            CGEvent.tapEnable(tap: tap, enable: true)
+            return isInstalled
+        }
+        // WindowServer enforces permissions for the actual event mask. AX status alone
+        // doesn't tell us whether it will grant access to the system-defined events.
         let mask = CGEventMask(1 << 14) | CGEventMask(1 << CGEventType.keyDown.rawValue) | CGEventMask(1 << CGEventType.keyUp.rawValue)
         guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
-                                          eventsOfInterest: mask, callback: mediaKeyCallback, userInfo: nil) else { return false }
+                                          eventsOfInterest: mask, callback: mediaKeyCallback, userInfo: nil) else {
+            if retry == nil { NSLog("[island] Media-key tap denied: accessibility=%d inputMonitoring=%d", AXIsProcessTrusted(), CGPreflightListenEventAccess()) }
+            return false
+        }
         Self.tap = tap
         CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
-        return true
+        NSLog("[island] Media-key tap enabled=%d accessibility=%d inputMonitoring=%d", isInstalled, AXIsProcessTrusted(), CGPreflightListenEventAccess())
+        return isInstalled
     }
 }
 

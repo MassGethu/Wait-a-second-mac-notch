@@ -31,6 +31,9 @@ import Testing
         let compact = model.pillWidth
         #expect(compact > notchWidth)
         #expect(!model.needsClock)
+        #expect(IslandModel.Tab.allCases.first == .focus)
+        #expect(model.tab == .focus)
+        model.tab = .media
         model.beginHover()
         #expect(model.pillWidth > compact)
         #expect(model.rows(at: Date()) == [.media, .utilities, .tabs])
