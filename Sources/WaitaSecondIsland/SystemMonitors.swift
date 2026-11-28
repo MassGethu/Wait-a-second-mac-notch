@@ -614,11 +614,11 @@ final class SystemServices {
         audio.onChange = { [weak model] volume, muted in
             model?.volume = volume
             model?.muted = muted
-            model?.flash(.volume(volume, muted: muted))
+            // Only consumed hardware keys own an island HUD.
         }
         brightness.onChange = { [weak model] level in
             model?.brightness = level
-            model?.flash(.brightness(level))
+
         }
         battery.onChange = { [weak model] state, previous in
             model?.battery = state
@@ -707,7 +707,7 @@ final class MediaKeyInterceptor {
         if Self.tap != nil { return true }
         guard AXIsProcessTrusted() else { return false }
         let mask = CGEventMask(1 << 14) | CGEventMask(1 << CGEventType.keyDown.rawValue) | CGEventMask(1 << CGEventType.keyUp.rawValue)
-        guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+        guard let tap = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap, options: .defaultTap,
                                           eventsOfInterest: mask, callback: mediaKeyCallback, userInfo: nil) else { return false }
         Self.tap = tap
         CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
