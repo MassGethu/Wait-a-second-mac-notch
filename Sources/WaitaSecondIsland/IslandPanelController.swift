@@ -1,26 +1,23 @@
 import AppKit
 import IslandCore
+import Observation
 import SwiftUI
 
-/// A borderless panel that never takes focus.
+/// Receives clicks without taking keyboard focus away from the active app.
 final class IslandPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }
 
-/// Lets the first click on a button work even though our app is never active.
 final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// Owns the panel, keeps it on the notch screen, repositions it when displays change, and makes
-/// only the pill clickable: everywhere else, clicks fall through to the apps below.
 @MainActor
 final class IslandPanelController {
-    /// Room for the expanded island, the controls row and the "+1" falling below. Transparent outside the pill.
-    static let panelSize = CGSize(width: 640, height: 240)
-    /// Extra margin around the pill before hover starts/ends, so the edge doesn't flicker.
-    static let hoverSlop: CGFloat = 6
+    static let panelSize = CGSize(width: 640, height: 360)
+    private static let hoverPreference = "island.opensOnHover"
+    private static let hoverSlop: CGFloat = 6
 
     private let model: IslandModel
     private let panel: IslandPanel
@@ -28,19 +25,35 @@ final class IslandPanelController {
     private var screenFrame: CGRect = .zero
     private var observers: [NSObjectProtocol] = []
     private var monitors: [Any] = []
+    private var enterTask: Task<Void, Never>?
     private var leaveTask: Task<Void, Never>?
+    private var heldOpen = false
+    private var waitForExit = false
+    private var isDraggingFile = false
+    var onFileDragEntered: () -> Void = {}
+
+    var opensOnHover: Bool {
+        didSet {
+            UserDefaults.standard.set(opensOnHover, forKey: Self.hoverPreference)
+            cancelPending()
+            if !opensOnHover && !heldOpen && !model.pinnedHover { model.hovered = false }
+            trackPointer()
+        }
+    }
 
     init(model: IslandModel) {
         self.model = model
+        UserDefaults.standard.register(defaults: [Self.hoverPreference: true])
+        opensOnHover = UserDefaults.standard.bool(forKey: Self.hoverPreference)
         panel = IslandPanel(contentRect: CGRect(origin: .zero, size: Self.panelSize),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
-        // Above the menu bar so the pill can cover the notch strip.
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.ignoresMouseEvents = true
+        panel.acceptsMouseMovedEvents = true
         panel.isMovable = false
         let host = FirstMouseHostingView(rootView: IslandView(model: model))
         host.frame = CGRect(origin: .zero, size: Self.panelSize)
@@ -50,13 +63,14 @@ final class IslandPanelController {
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.position() } })
 
-        // Mouse-moved monitors need no Accessibility permission (only key monitors do).
-        // Global: pointer over other apps. Local: pointer over our own panel once it takes clicks.
-        if let global = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged], handler: { [weak self] _ in
-            MainActor.assumeIsolated { self?.trackPointer() }
+        // Local events cover our windows. Global monitors cover other apps without consuming their clicks.
+        let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .leftMouseUp,
+                                              .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: events, handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.handle(event) }
         }) { monitors.append(global) }
-        if let local = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .mouseExited], handler: { [weak self] event in
-            MainActor.assumeIsolated { self?.trackPointer() }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: events.union(.mouseExited), handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.handle(event) }
             return event
         }) { monitors.append(local) }
     }
@@ -64,50 +78,132 @@ final class IslandPanelController {
     func show() {
         position()
         panel.orderFrontRegardless()
-    }
-
-    /// The built-in display (the one with a notch) if there is one, else the main screen.
-    private var targetScreen: NSScreen? {
-        NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens.first
+        observeBounds()
     }
 
     private func position() {
-        guard let screen = targetScreen else { return }
+        let screens = NSScreen.screens
+        guard let screen = screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main ?? screens.first else { return }
         let g = NotchGeometry(frame: screen.frame, safeAreaTop: screen.safeAreaInsets.top,
                               leftArea: screen.auxiliaryTopLeftArea, rightArea: screen.auxiliaryTopRightArea)
         geometry = g
         screenFrame = screen.frame
-        model.notchWidth = g.hasNotch ? g.notch.width : 0
+        model.notchWidth = g.notch.width
         model.pillHeight = g.pillHeight
         panel.setFrame(g.windowFrame(size: Self.panelSize, screenFrame: screen.frame), display: true)
+        trackPointer()
     }
 
-    /// The pill's area in screen coordinates (AppKit: origin bottom-left).
+    /// A menu command explicitly opens the island and leaves the pointer free to travel to it.
+    func openFromMenu() {
+        cancelPending()
+        waitForExit = false
+        heldOpen = true
+        if !model.hovered { model.beginHover() }
+        panel.orderFrontRegardless()
+        updateClickThrough()
+    }
+
+    /// Clicking a hover-open header holds it open. Clicking a held header dismisses it.
+    func toggleFromHeader() {
+        if heldOpen { dismiss() } else { openFromMenu() }
+    }
+
     private var pillRect: CGRect {
-        guard let g = geometry else { return .zero }
-        let width = max(model.pillWidth, 200)   // an idle pill is just the notch: keep a usable target
-        var height = model.pillHeight
-        height += model.rowsHeight(at: Date())
-        return CGRect(x: g.notch.midX - width / 2, y: screenFrame.maxY - height, width: width, height: height)
-            .insetBy(dx: -Self.hoverSlop, dy: -Self.hoverSlop)
+        guard let geometry else { return .zero }
+        let now = Date()
+        let rows = model.rowsHeight(at: now)
+        let celebration: CGFloat = model.expanded && model.scrolling(at: now) != nil ? 26 : 0
+        let height = model.pillHeight + rows + (rows > 0 ? 4 : 0) + celebration
+        return geometry.islandFrame(width: model.pillWidth, height: height, screenFrame: screenFrame)
+    }
+
+    /// Read the same bounds used for drawing. A HUD may disappear while the pointer is stationary.
+    private func observeBounds() {
+        withObservationTracking {
+            updateClickThrough()
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.observeBounds() }
+        }
+    }
+
+    private func updateClickThrough() {
+        panel.ignoresMouseEvents = !NotchGeometry.containsCursor(NSEvent.mouseLocation, in: pillRect)
+    }
+
+    private func handle(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            if !NotchGeometry.containsCursor(NSEvent.mouseLocation, in: pillRect) { dismiss() }
+        case .leftMouseDragged:
+            let inside = NotchGeometry.containsCursor(NSEvent.mouseLocation, in: pillRect)
+            if inside && !isDraggingFile && !model.pinnedHover && model.dmCheckin == nil,
+               NSPasteboard(name: .drag).types?.contains(.fileURL) == true {
+                cancelPending()
+                isDraggingFile = true
+                if !model.hovered { model.beginHover() }
+                onFileDragEntered()
+            }
+            trackPointer()
+        case .leftMouseUp:
+            isDraggingFile = false
+            trackPointer()
+        default:
+            // External drags may finish in a destination that consumes the mouse-up.
+            if NSEvent.pressedMouseButtons & 1 == 0 { isDraggingFile = false }
+            trackPointer()
+        }
     }
 
     private func trackPointer() {
-        if model.pinnedHover { panel.ignoresMouseEvents = false; return }
-        let inside = pillRect.contains(NSEvent.mouseLocation)
+        let rect = pillRect
+        let point = NSEvent.mouseLocation
+        let inside = NotchGeometry.containsCursor(point, in: rect)
         panel.ignoresMouseEvents = !inside
-        if inside {
+        guard !model.pinnedHover else { return }
+        // Hysteresis belongs to hover alone; the transparent margin always passes clicks through.
+        let hoverBounds = rect.insetBy(dx: -Self.hoverSlop, dy: -Self.hoverSlop).intersection(screenFrame)
+        let near = NotchGeometry.containsCursor(point, in: hoverBounds)
+        if !near { waitForExit = false }
+        if inside || (model.hovered && near) {
             leaveTask?.cancel()
             leaveTask = nil
-            if !model.hovered { model.beginHover() }
-        } else if model.hovered, leaveTask == nil {
-            // A short delay so moving between buttons, or brushing the edge, doesn't collapse it.
-            leaveTask = Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(250))
-                guard let self, !Task.isCancelled else { return }
-                self.leaveTask = nil
-                if !self.pillRect.contains(NSEvent.mouseLocation) { self.model.hovered = false }
+            if !model.hovered && !waitForExit && opensOnHover && enterTask == nil {
+                enterTask = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(130))
+                    guard let self, !Task.isCancelled else { return }
+                    self.enterTask = nil
+                    if NotchGeometry.containsCursor(NSEvent.mouseLocation, in: self.pillRect) { self.model.beginHover() }
+                }
+            }
+        } else {
+            enterTask?.cancel()
+            enterTask = nil
+            if model.hovered && !heldOpen && leaveTask == nil {
+                leaveTask = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(250))
+                    guard let self, !Task.isCancelled else { return }
+                    self.leaveTask = nil
+                    self.model.hovered = false
+                    self.isDraggingFile = false
+                }
             }
         }
+    }
+
+    private func dismiss() {
+        guard !model.pinnedHover else { return }
+        cancelPending()
+        heldOpen = false
+        model.hovered = false
+        waitForExit = NotchGeometry.containsCursor(NSEvent.mouseLocation, in: pillRect)
+        updateClickThrough()
+    }
+
+    private func cancelPending() {
+        enterTask?.cancel()
+        enterTask = nil
+        leaveTask?.cancel()
+        leaveTask = nil
     }
 }

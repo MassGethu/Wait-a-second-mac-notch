@@ -27,6 +27,20 @@ public struct NotchGeometry: Equatable, Sendable {
         }
     }
 
+    /// Visible island bounds in global AppKit coordinates. Both dimensions may change as widgets open.
+    public func islandFrame(width: CGFloat, height: CGFloat, screenFrame: CGRect) -> CGRect {
+        let size = CGSize(width: max(0, width), height: max(0, height))
+        return CGRect(x: notch.midX - size.width / 2, y: screenFrame.maxY - size.height,
+                      width: size.width, height: size.height).intersection(screenFrame)
+    }
+
+    /// The cursor can report exactly the top edge when pushed against the display bezel.
+    /// CGRect.contains excludes its maximum Y, which would collapse the notch at that position.
+    public static func containsCursor(_ point: CGPoint, in rect: CGRect) -> Bool {
+        !rect.isEmpty && point.x >= rect.minX && point.x < rect.maxX &&
+            point.y >= rect.minY && point.y <= rect.maxY
+    }
+
     /// A window frame of `size`, centred on the notch and flush with the top of the screen.
     public func windowFrame(size: CGSize, screenFrame: CGRect) -> CGRect {
         CGRect(x: (notch.midX - size.width / 2).rounded(), y: screenFrame.maxY - size.height,
