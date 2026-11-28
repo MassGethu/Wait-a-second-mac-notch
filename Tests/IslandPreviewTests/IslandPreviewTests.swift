@@ -40,3 +40,32 @@ import Testing
         #expect(!model.needsClock)
     }
 }
+
+@MainActor
+@Test func idleIslandFitsCameraAndOfflineTimerEndsCleanly() {
+    let model = IslandModel()
+    model.notchWidth = 185
+    #expect(model.pillWidth == 185)
+    #expect(model.wingWidth == 0)
+    model.startLocalTimer(topic: "Read chapter three", minutes: 10)
+    #expect(model.visibleSession?.topic == "Read chapter three")
+    #expect(model.needsClock)
+    model.endLocalTimer()
+    #expect(model.visibleSession == nil)
+    #expect(model.pillWidth == 185)
+}
+
+@MainActor
+@Test func overlappingAgentSessionsEndIndependently() {
+    let state = AgentActivity()
+    var completions: [String] = []
+    state.finished = { completions.append($0) }
+    state.receive(name: "Codex", id: "first", action: "start")
+    state.receive(name: "Claude", id: "second", action: "start")
+    state.receive(name: "Claude", id: "second", action: "stop")
+    #expect(state.latest?.name == "Codex")
+    state.receive(name: "Claude", id: "second", action: "stop")
+    #expect(completions == ["Claude"])
+    state.receive(name: "Codex", id: "first", action: "cancel")
+    #expect(state.latest == nil)
+}

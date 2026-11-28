@@ -19,6 +19,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if previewMode {
             IslandPreview.prepare(model)
         } else {
+            model.agent.finished = { [weak model] name in model?.flash(.agentDone(name), seconds: 4) }
+            model.agent.listen()
+            model.clipboard.start()
+            model.composeSession = { [weak self] in
+                guard let self else { return }
+                let local = !self.model.connected
+                SessionComposer.present(local: local) { topic, minutes, mode in
+                    if local {
+                        self.model.startLocalTimer(topic: topic, minutes: minutes)
+                        return
+                    }
+                    guard self.model.connected, self.model.session == nil,
+                          let data = try? JSONSerialization.data(withJSONObject: ["v": Bridge.protocolVersion, "type":"COMMAND",
+                            "command":"START_SESSION", "topic":topic, "minutes":minutes, "mode":mode]) else { return }
+                    self.bridge?.sendPayload(data)
+                }
+            }
             recorder.start()
             startBridge()
             model.openStats = { [weak self] in self?.statsWindow.show() }

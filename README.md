@@ -152,3 +152,13 @@ Status labels: **VERIFIED ON MAC** means run and checked on the MacBook Air (Mac
 
 Debug: `open build/WaitaSecondIsland.app --args --hover Controls` pins the panel open on a tab.
 Limit: on macOS 15.4+ MediaRemote no longer reports what browsers play, so YouTube in Chrome shows no track (play/pause/skip keys still go through).
+
+### Focus, clipboard and agent activity
+
+Use **Focus → New session** to choose a goal, minutes and Light or Strict mode. Chrome runs the same start command as its popup, including paired-session rules. Reload the updated unpacked extension after building it. When the bridge is offline, **New Mac timer** runs a local countdown for this launch.
+
+**Clips** retains the last 32 text, image, Finder file and indexed screenshot entries in memory. Click a row to copy it again. The app checks the clipboard while it runs, skips transient and concealed entries, and discovers saved screenshots from the past day via Spotlight. Clear removes the displayed history.
+
+Run `python3 scripts/install-agent-hooks.py` after building to register Codex and Claude Code turn events. Review the new hooks in Codex if prompted. Keep the island running and allow notifications for completion banners. Other CLI agents can run a single job through `scripts/island-run <agent> [arguments...]`; the timer covers that command's lifetime.
+
+The idle island fits the camera cutout. During a turn the left wing displays the agent and the right wing shows elapsed time. Volume and brightness produce an island HUD only when the island consumes the key. Use **Enable Media Key HUD…** in its menu to grant Accessibility access. A keyboard or output device the island cannot control keeps the native HUD.

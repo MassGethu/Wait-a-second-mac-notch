@@ -7,6 +7,26 @@ import Observation
 @MainActor @Observable
 final class IslandModel {
     var session: FocusSnapshot?
+    private(set) var localTimer: FocusSnapshot?
+    private var timerExpiry: Task<Void, Never>?
+    var visibleSession: FocusSnapshot? { session ?? localTimer }
+
+    func startLocalTimer(topic: String, minutes: Int) {
+        guard session == nil, (1...480).contains(minutes) else { return }
+        timerExpiry?.cancel()
+        localTimer = FocusSnapshot(topic: topic, mode: .light, plannedDurationMinutes: Double(minutes), startTimestamp: Date().epochMs)
+        timerExpiry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(minutes * 60), clock: .continuous)
+            if !Task.isCancelled { self?.endLocalTimer() }
+        }
+    }
+
+    func endLocalTimer() {
+        timerExpiry?.cancel()
+        timerExpiry = nil
+        localTimer = nil
+    }
+
     var quickStart: IslandSnapshot.QuickStart?
     /// End of the Continue Anyway quiet period (epoch ms).
     var quietUntil: Int64?
@@ -49,12 +69,16 @@ final class IslandModel {
     private(set) var hud: HUD?
 
     enum HUD: Equatable {
+        case agentDone(String)
         case volume(Float, muted: Bool), brightness(Float), charging(Int), onBattery(Int), lowBattery(Int), charged
     }
 
     /// The hover panel's pages.
-    enum Tab: String, CaseIterable, Hashable { case media = "Media", shelf = "Shelf", controls = "Controls", focus = "Focus" }
+    enum Tab: String, CaseIterable, Hashable { case media = "Media", shelf = "Shelf", clipboard = "Clips", controls = "Controls", focus = "Focus" }
     var tab: Tab = .media
+    let clipboard = IslandClipboard()
+    let agent = AgentActivity()
+    var composeSession: () -> Void = {}
     let fileShelf = FileShelfStore()
     var toggleIsland: () -> Void = {}
     var previewMode = false
@@ -75,7 +99,7 @@ final class IslandModel {
 
     /// Hover opens on what matters now: Focus while a session or scroll runs, else Media when something plays.
     func beginHover() {
-        if session != nil || scrolling(at: Date()) != nil { tab = .focus }
+        if visibleSession != nil || scrolling(at: Date()) != nil { tab = .focus }
         hovered = true
     }
 
@@ -102,11 +126,12 @@ final class IslandModel {
     /// One row below the notch. The view draws them in this order; the panel's hover area adds up their heights.
     enum Row: Hashable {
         case checkin, notice, today, controls, tracking, next
-        case tabs, media, mediaEmpty, utilities, shelf, sliders, toggles
+        case tabs, media, mediaEmpty, utilities, shelf, clipboard, sliders, toggles
         var height: CGFloat {
             switch self {
             case .tabs: 44
             case .utilities: 53
+            case .clipboard: 150
             case .shelf: 126
             case .media: 109
             case .mediaEmpty: 109
@@ -148,6 +173,8 @@ final class IslandModel {
             if connected, session == nil, nextSchedule != nil { rows.append(.next) }
         case .media:
             rows += [nowPlaying == nil ? .mediaEmpty : .media, .utilities]
+        case .clipboard:
+            rows.append(.clipboard)
         case .shelf:
             rows.append(.shelf)
         case .controls:
@@ -175,29 +202,31 @@ final class IslandModel {
 
     /// Something to show beside the notch. With nothing, the pill is just the notch (invisible on the bezel).
     var hasContent: Bool {
-        doomscroll?.since != nil || session != nil || dmCheckin != nil || hud != nil || nowPlaying?.playing == true
+        agent.latest != nil || doomscroll?.since != nil || visibleSession != nil || dmCheckin != nil || hud != nil || nowPlaying?.playing == true
     }
 
     /// Keep one source of sizing for SwiftUI and the AppKit hit region, including notchless displays.
     var pillWidth: CGFloat {
         if hovered || dmCheckin != nil || noticeUntil != nil { return max(464, notchWidth + 236) }
-        if !expanded, hud == nil, session == nil, doomscroll?.since == nil, nowPlaying?.playing == true {
+        if agent.latest != nil && !expanded && hud == nil { return max(140, notchWidth + 128) }
+        if !expanded, hud == nil, visibleSession == nil, doomscroll?.since == nil, nowPlaying?.playing == true {
             return max(110, notchWidth + 90)
         }
         if expanded || hud != nil || hasContent { return max(250, notchWidth + 220) }
-        return max(96, notchWidth + 48)
+        return notchWidth > 0 ? notchWidth : 96
     }
 
     var wingWidth: CGFloat { max(0, (pillWidth - notchWidth) / 2 - Self.wingPadding) }
 
     var needsClock: Bool {
-        session != nil || doomscroll?.since != nil || intervention != nil ||
+        agent.latest != nil || visibleSession != nil || doomscroll?.since != nil || intervention != nil ||
         (hovered && tab == .media && nowPlaying?.playing == true)
     }
 
     // MARK: Snapshots
 
     func apply(_ snapshot: IslandSnapshot) {
+        if snapshot.session != nil { endLocalTimer() }
         session = snapshot.session
         quickStart = snapshot.quickStart
         quietUntil = snapshot.quietUntil

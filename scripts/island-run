@@ -1,0 +1,18 @@
+#!/bin/zsh
+# Track one command-line agent job from invocation through process exit.
+if (( $# < 1 )); then
+  print -u2 "Usage: scripts/island-run <agent executable> [arguments...]"
+  exit 2
+fi
+binary="${0:A:h:h}/build/WaitaSecondIsland.app/Contents/MacOS/WaitaSecondIsland"
+[[ -x "$binary" ]] || { print -u2 "Build the island first."; exit 1; }
+agent="${1:t}"
+job_id="$(uuidgen)"
+"$binary" --agent-event "$agent" start "$job_id"
+trap '"$binary" --agent-event "$agent" cancel "$job_id"' EXIT
+"$@"
+result=$?
+if (( result == 0 )); then
+  "$binary" --agent-event "$agent" stop "$job_id"
+fi
+exit "$result"

@@ -31,13 +31,17 @@ struct IslandView: View {
         VStack(spacing: 0) {
                 Button(action: model.toggleIsland) {
                     HStack(spacing: 0) {
+                        if model.wingWidth > 0 {
                         headerLeading(now: now)
                             .frame(width: model.wingWidth, alignment: .leading)
                             .padding(.leading, IslandModel.wingPadding)
+                        }
                         Color.clear.frame(width: model.notchWidth)
+                        if model.wingWidth > 0 {
                         headerTrailing(now: now)
                             .frame(width: model.wingWidth, alignment: .trailing)
                             .padding(.trailing, IslandModel.wingPadding)
+                        }
                     }
                     .frame(height: model.pillHeight)
                     .contentShape(Rectangle())
@@ -63,7 +67,7 @@ struct IslandView: View {
             }
             .frame(width: model.pillWidth)
             .background(
-                IslandShape(topFlare: 6, bottomRadius: model.expanded || model.rowsShown(at: now) ? 20 : 12).fill(.black)
+                IslandShape(topFlare: model.wingWidth == 0 ? 0 : 6, bottomRadius: model.expanded || model.rowsShown(at: now) ? 20 : 12).fill(.black)
             )
             .overlay(alignment: .bottomLeading) {
                 if !reduceMotion {
@@ -142,9 +146,11 @@ struct IslandView: View {
             }
         } else if !model.hovered, let hud = model.hud {
             hudLeft(hud)
+        } else if let run = model.agent.latest {
+            AgentGlyph(name: run.name)
         } else if let scroll = model.scrolling(at: now) {
             label(scroll.count(scroll.videos))
-        } else if let s = model.session {
+        } else if let s = model.visibleSession {
             HStack(spacing: 6) {
                 Circle().fill(s.mode == .strict ? strictOrange : purple).frame(width: 7, height: 7)
                 // During the Continue Anyway quiet period the goal gives way to its countdown.
@@ -168,9 +174,11 @@ struct IslandView: View {
             label(i.resetting ? "Resetting…" : "In Chrome").opacity(0.7)
         } else if !model.hovered, let hud = model.hud {
             hudRight(hud)
+        } else if let run = model.agent.latest {
+            label(Clock.elapsed(ms: Int64(max(0, now.timeIntervalSince(run.started)) * 1000)))
         } else if let scroll = model.scrolling(at: now) {
             label(Clock.elapsed(ms: scroll.stretchMs(at: now.epochMs)))
-        } else if let s = model.session {
+        } else if let s = model.visibleSession {
             label(Clock.countdown(ms: s.remainingMs(at: now)))
         } else if let np = model.nowPlaying, np.playing {
             mediaRight()
@@ -226,6 +234,8 @@ struct IslandView: View {
             mediaEmptyRow()
         case .utilities:
             utilityRow()
+        case .clipboard:
+            ClipboardView(history: model.clipboard)
         case .shelf:
             FileShelfView(store: model.fileShelf)
         case .sliders:
@@ -289,8 +299,13 @@ struct IslandView: View {
                     Spacer()
                     IslandButton(title: "Start demo", symbol: "play.fill") { model.demoScheduled() }
                 }
+            } else if let timer = model.localTimer {
+                caption(timer.topic).lineLimit(1)
+                caption(Clock.countdown(ms: timer.remainingMs(at: now)))
+                IslandButton(title: "End timer", symbol: "stop.fill") { model.endLocalTimer() }
             } else if !model.connected {
-                caption("Open Chrome with Wait a Second to connect")
+                IslandButton(title: "New Mac timer", symbol: "timer") { model.composeSession() }
+                caption("Chrome offline")
             } else if let s = model.session {
                 // No pause: once started, a session runs until it ends (extend or end only).
                 if model.canSkip(at: now) {
@@ -302,12 +317,13 @@ struct IslandView: View {
                 // Strict: the extension opens its popup instead of ending (deliberate friction).
                 IslandButton(title: s.mode == .strict ? "End…" : "End", symbol: "stop.fill") { model.send(.end) }
                     .help(s.mode == .strict ? "Strict sessions end from Chrome" : "End session")
-            } else if let q = model.quickStart {
+            } else {
+                IslandButton(title: "New session", symbol: "plus", prominent: true) { model.composeSession() }
+                if let q = model.quickStart {
                 IslandButton(title: "\(q.topic) · \(Int(q.minutes))m", symbol: "play.fill", prominent: true,
                              tint: q.mode == .strict ? strictOrange : purple) { model.send(.quickStart) }
                     .help("Start \(q.topic) · \(Int(q.minutes)) min · \(q.mode == .strict ? "Strict" : "Light")")
-            } else {
-                IslandButton(title: "Open", symbol: "arrow.up.forward.app") { model.send(.openPopup) }
+                }
             }
             // Statistics + Insights work without Chrome too (Mac screen time).
             if !model.previewMode {
