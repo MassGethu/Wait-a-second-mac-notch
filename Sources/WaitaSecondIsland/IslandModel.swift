@@ -53,8 +53,11 @@ final class IslandModel {
     }
 
     /// The hover panel's pages.
-    enum Tab: String, CaseIterable, Hashable { case focus = "Focus", media = "Media", controls = "Controls" }
-    var tab: Tab = .focus
+    enum Tab: String, CaseIterable, Hashable { case media = "Media", shelf = "Shelf", controls = "Controls", focus = "Focus" }
+    var tab: Tab = .media
+    let fileShelf = FileShelfStore()
+    var toggleIsland: () -> Void = {}
+    var previewMode = false
     /// Debug (`--hover <tab>`): keep the panel open whatever the pointer does.
     var pinnedHover = false
 
@@ -72,7 +75,7 @@ final class IslandModel {
 
     /// Hover opens on what matters now: Focus while a session or scroll runs, else Media when something plays.
     func beginHover() {
-        if session != nil || scrolling(at: Date()) != nil { tab = .focus } else if nowPlaying != nil { tab = .media }
+        if session != nil || scrolling(at: Date()) != nil { tab = .focus }
         hovered = true
     }
 
@@ -99,12 +102,14 @@ final class IslandModel {
     /// One row below the notch. The view draws them in this order; the panel's hover area adds up their heights.
     enum Row: Hashable {
         case checkin, notice, today, controls, tracking, next
-        case tabs, media, mediaEmpty, sliders, toggles
+        case tabs, media, mediaEmpty, utilities, shelf, sliders, toggles
         var height: CGFloat {
             switch self {
-            case .tabs: 32
-            case .media: 104
-            case .mediaEmpty: 44
+            case .tabs: 44
+            case .utilities: 53
+            case .shelf: 126
+            case .media: 109
+            case .mediaEmpty: 109
             case .sliders: 58
             case .toggles: 100
             case .checkin: IslandModel.checkinHeight
@@ -134,7 +139,7 @@ final class IslandModel {
     func rows(at now: Date) -> [Row] {
         if dmCheckin != nil { return [.checkin] }
         if !hovered { return showsNotice(at: now) ? [.notice] : [] }
-        var rows: [Row] = [.tabs]
+        var rows: [Row] = []
         switch tab {
         case .focus:
             if connected, today != nil { rows.append(.today) }
@@ -142,10 +147,13 @@ final class IslandModel {
             if offersTracking { rows.append(.tracking) }
             if connected, session == nil, nextSchedule != nil { rows.append(.next) }
         case .media:
-            rows.append(nowPlaying == nil ? .mediaEmpty : .media)
+            rows += [nowPlaying == nil ? .mediaEmpty : .media, .utilities]
+        case .shelf:
+            rows.append(.shelf)
         case .controls:
             rows += [.sliders, .toggles]
         }
+        rows.append(.tabs)
         return rows
     }
 
@@ -166,14 +174,18 @@ final class IslandModel {
         doomscroll?.since != nil || session != nil || dmCheckin != nil || hud != nil || nowPlaying?.playing == true
     }
 
-    var wingWidth: CGFloat {
-        if expanded || hovered || hud != nil || dmCheckin != nil || noticeUntil != nil || (intervention != nil && session != nil) { return 132 }
-        return hasContent ? 96 : 0
+    /// Keep one source of sizing for SwiftUI and the AppKit hit region, including notchless displays.
+    var pillWidth: CGFloat {
+        if hovered || dmCheckin != nil || noticeUntil != nil { return max(464, notchWidth + 236) }
+        if expanded || hud != nil || hasContent { return max(250, notchWidth + 220) }
+        return max(96, notchWidth + 48)
     }
 
-    var pillWidth: CGFloat {
-        let wings = wingWidth > 0 ? 2 * (wingWidth + Self.wingPadding) : 0
-        return notchWidth + wings
+    var wingWidth: CGFloat { max(0, (pillWidth - notchWidth) / 2 - Self.wingPadding) }
+
+    var needsClock: Bool {
+        session != nil || doomscroll?.since != nil || intervention != nil ||
+        (hovered && tab == .media && nowPlaying?.playing == true)
     }
 
     // MARK: Snapshots

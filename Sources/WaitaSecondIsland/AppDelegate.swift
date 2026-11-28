@@ -4,21 +4,30 @@ import IslandCore
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = IslandModel()
+    private var previewMode: Bool { CommandLine.arguments.contains("--preview") }
+    private var hoverMenuItem: NSMenuItem?
     private var island: IslandPanelController?
     private var statusItem: NSStatusItem?
     private var bridge: BridgeServer?
-    private let recorder = UsageRecorder()
+    private lazy var recorder = UsageRecorder()
     /// Now playing, volume/brightness HUD, battery and quick toggles.
-    private let system = SystemServices()
+    private lazy var system = SystemServices()
     private lazy var stats = StatsModel(recorder: recorder) { [weak self] command in self?.bridge?.send(command) }
     private lazy var statsWindow = StatsWindowController(model: stats)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        recorder.start()
-        startBridge()
-        model.openStats = { [weak self] in self?.statsWindow.show() }
-        island = IslandPanelController(model: model)
-        system.start(model: model)
+        if previewMode {
+            IslandPreview.prepare(model)
+        } else {
+            recorder.start()
+            startBridge()
+            model.openStats = { [weak self] in self?.statsWindow.show() }
+            system.start(model: model)
+        }
+        let controller = IslandPanelController(model: model)
+        model.toggleIsland = { [weak controller] in controller?.toggleFromHeader() }
+        controller.onFileDragEntered = { [weak model] in model?.tab = .shelf }
+        island = controller
         // Debug: open the hover panel on a tab without the pointer, e.g. `--hover Controls`.
         if let i = CommandLine.arguments.firstIndex(of: "--hover"), i + 1 < CommandLine.arguments.count,
            let tab = IslandModel.Tab(rawValue: CommandLine.arguments[i + 1]) {
@@ -27,13 +36,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             model.pinnedHover = true
         }
         island?.show()
+        if previewMode && !model.pinnedHover { controller.openFromMenu() }
         installStatusItem()
         if CommandLine.arguments.contains("--demo") { model.startDemoScrolling() }
-        if CommandLine.arguments.contains("--stats") { statsWindow.show() }
+        if !previewMode && CommandLine.arguments.contains("--stats") { statsWindow.show() }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        recorder.stop()
+        if !previewMode { recorder.stop() }
     }
 
     private func startBridge() {
@@ -104,17 +114,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "hourglass", accessibilityDescription: "Wait a Second")
         let menu = NSMenu()
-        menu.addItem(withTitle: "Statistics & Insights…", action: #selector(showStats), keyEquivalent: "s").target = self
-        menu.addItem(.separator())
-        menu.addItem(withTitle: "Demo: +1 reel", action: #selector(demoPlusOne), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Demo: stop scrolling", action: #selector(demoStopScrolling), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Demo: messaging check-in", action: #selector(demoCheckin), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Demo: scheduled start", action: #selector(demoScheduled), keyEquivalent: "").target = self
+        let openItem = menu.addItem(withTitle: "Open Island", action: #selector(openIsland), keyEquivalent: "o")
+        openItem.target = self
+        let hover = menu.addItem(withTitle: "Expand on Hover", action: #selector(toggleHover), keyEquivalent: "")
+        hover.target = self
+        hover.state = island?.opensOnHover == true ? .on : .off
+        hoverMenuItem = hover
+        if !previewMode {
+            menu.addItem(withTitle: "Statistics & Insights…", action: #selector(showStats), keyEquivalent: "s").target = self
+            if !AXIsProcessTrusted() {
+                menu.addItem(withTitle: "Enable Media Key HUD…", action: #selector(enableMediaKeys), keyEquivalent: "").target = self
+            }
+        }
+        let demos = NSMenu()
+        demos.addItem(withTitle: "Count a Reel", action: #selector(demoPlusOne), keyEquivalent: "").target = self
+        demos.addItem(withTitle: "Stop Scrolling", action: #selector(demoStopScrolling), keyEquivalent: "").target = self
+        demos.addItem(withTitle: "Messaging Check-in", action: #selector(demoCheckin), keyEquivalent: "").target = self
+        demos.addItem(withTitle: "Scheduled Start", action: #selector(demoScheduled), keyEquivalent: "").target = self
+        let examples = menu.addItem(withTitle: "Focus Demos", action: nil, keyEquivalent: "")
+        examples.submenu = demos
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Wait a Second Island", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
         statusItem = item
     }
+
+    @objc private func openIsland() { island?.openFromMenu() }
+    @objc private func toggleHover() {
+        guard let island else { return }
+        island.opensOnHover.toggle()
+        hoverMenuItem?.state = island.opensOnHover ? .on : .off
+    }
+    @objc private func enableMediaKeys() { system.keys.requestAccess() }
 
     @objc private func demoPlusOne() { model.demoNextVideo() }
     @objc private func demoStopScrolling() { model.stopDemoScrolling() }

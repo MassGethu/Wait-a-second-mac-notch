@@ -12,6 +12,7 @@ import SwiftUI
 /// controls while the pointer is over the island.
 struct IslandView: View {
     let model: IslandModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var bounce: CGFloat = 1
 
     // The same accents as the Chrome popup and the Android app: Light #9c88f7, Strict #f2a15f, ready #7ed8be.
@@ -20,20 +21,29 @@ struct IslandView: View {
     private let mint = Color(red: 0.49, green: 0.85, blue: 0.75)
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let now = context.date
-            let wing = model.wingWidth
-            VStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    if wing > 0 {
-                        left(now: now).frame(width: wing, alignment: .leading).padding(.leading, IslandModel.wingPadding)
+        TimelineView(.animation(minimumInterval: 1, paused: !model.needsClock)) { context in
+            surface(now: context.date)
+        }
+    }
+
+    /// Shared with the native preview exporter so captures use the same layout as the panel.
+    func surface(now: Date) -> some View {
+        VStack(spacing: 0) {
+                Button(action: model.toggleIsland) {
+                    HStack(spacing: 0) {
+                        headerLeading(now: now)
+                            .frame(width: model.wingWidth, alignment: .leading)
+                            .padding(.leading, IslandModel.wingPadding)
+                        Color.clear.frame(width: model.notchWidth)
+                        headerTrailing(now: now)
+                            .frame(width: model.wingWidth, alignment: .trailing)
+                            .padding(.trailing, IslandModel.wingPadding)
                     }
-                    Color.clear.frame(width: model.notchWidth)   // the camera sits here
-                    if wing > 0 {
-                        right(now: now).frame(width: wing, alignment: .trailing).padding(.trailing, IslandModel.wingPadding)
-                    }
+                    .frame(height: model.pillHeight)
+                    .contentShape(Rectangle())
                 }
-                .frame(height: model.pillHeight)
+                .buttonStyle(.plain)
+                .accessibilityLabel(model.hovered ? "Toggle island" : "Open island")
 
                 if model.expanded, let scroll = model.scrolling(at: now) {
                     Text(todayLine(scroll, now: now))
@@ -51,26 +61,67 @@ struct IslandView: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
+            .frame(width: model.pillWidth)
             .background(
                 IslandShape(topFlare: 6, bottomRadius: model.expanded || model.rowsShown(at: now) ? 20 : 12).fill(.black)
             )
-            .overlay(alignment: .bottomLeading) { PlusOne(trigger: model.popCount).padding(.leading, IslandModel.wingPadding + 6) }
+            .overlay(alignment: .bottomLeading) {
+                if !reduceMotion {
+                    PlusOne(trigger: model.popCount)
+                        .padding(.leading, IslandModel.wingPadding + 6)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .fileShelfDropTarget(store: model.fileShelf) {
+                model.hovered = true
+                model.tab = .shelf
+            }
             .scaleEffect(bounce, anchor: .top)
             .onChange(of: model.popCount) { _, _ in pulse() }
-            // A check-in asks for an answer: the same small bounce as it opens.
             .onChange(of: model.dmCheckin != nil) { _, due in if due { pulse() } }
-            .animation(.spring(response: 0.36, dampingFraction: 0.72), value: model.expanded)
-            .animation(.spring(response: 0.32, dampingFraction: 0.8), value: model.hovered)
-            .animation(.spring(response: 0.36, dampingFraction: 0.75), value: model.dmCheckin)
-            .animation(.spring(response: 0.36, dampingFraction: 0.8), value: model.hasContent)
-            .animation(.spring(response: 0.34, dampingFraction: 0.78), value: model.hud)
-            .animation(.spring(response: 0.3, dampingFraction: 0.85), value: model.tab)
+            .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.90), value: model.pillWidth)
+            .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.92), value: model.rows(at: now))
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: model.hud)
+            .environment(\.colorScheme, .dark)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    @ViewBuilder private func headerLeading(now: Date) -> some View {
+        if model.hovered && model.dmCheckin == nil {
+            Label(model.previewMode ? "Preview" : "Island", systemImage: "capsule.tophalf.filled")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.62))
+        } else if model.hasContent || model.expanded || model.noticeUntil != nil {
+            left(now: now)
+        } else {
+            Circle().fill(mint.opacity(0.8)).frame(width: 5, height: 5)
+        }
+    }
+
+    @ViewBuilder private func headerTrailing(now: Date) -> some View {
+        if model.hovered && model.dmCheckin == nil {
+            if let b = model.battery {
+                HStack(spacing: 4) {
+                    Text("\(b.percent)%").monospacedDigit()
+                    BatteryGlyph(percent: b.percent, charging: b.pluggedIn, tint: b.pluggedIn ? mint : .secondary)
+                }
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.white.opacity(0.68))
+                .accessibilityLabel("Battery \(b.percent) percent")
+            } else {
+                Image(systemName: "chevron.up").font(.caption2).foregroundStyle(.secondary)
+            }
+        } else if model.hasContent || model.expanded || model.noticeUntil != nil {
+            right(now: now)
+        } else {
+            Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold)).foregroundStyle(.white.opacity(0.52))
         }
     }
 
     /// Android: grow to 1.06 in 110 ms, then overshoot back to 1.
     private func pulse() {
+        guard !reduceMotion else { return }
         withAnimation(.easeOut(duration: 0.11)) { bounce = 1.06 }
         withAnimation(.spring(response: 0.26, dampingFraction: 0.45).delay(0.11)) { bounce = 1 }
     }
@@ -173,6 +224,10 @@ struct IslandView: View {
             mediaRow(now: now)
         case .mediaEmpty:
             mediaEmptyRow()
+        case .utilities:
+            utilityRow()
+        case .shelf:
+            FileShelfView(store: model.fileShelf)
         case .sliders:
             slidersRow()
         case .toggles:

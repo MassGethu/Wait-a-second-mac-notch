@@ -60,7 +60,8 @@ extension IslandModel.Tab {
     var symbol: String {
         switch self {
         case .focus: "hourglass"
-        case .media: "music.note"
+        case .media: "waveform"
+        case .shelf: "tray"
         case .controls: "switch.2"
         }
     }
@@ -100,7 +101,7 @@ extension IslandView {
 
     func mediaLeft(_ np: NowPlaying) -> some View {
         HStack(spacing: 6) {
-            Artwork(image: model.artwork, size: 20, radius: 5)
+            Artwork(image: model.artwork, sample: model.previewMode, size: 20, radius: 5)
             systemLabel(np.title).lineLimit(1).truncationMode(.tail)
         }
     }
@@ -112,71 +113,101 @@ extension IslandView {
     // MARK: Rows
 
     func tabBar() -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 3) {
             ForEach(IslandModel.Tab.allCases, id: \.self) { tab in
+                let selected = model.tab == tab
                 Button { model.tab = tab } label: {
-                    Label(tab.rawValue, systemImage: tab.symbol)
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                        .padding(.horizontal, 10)
-                        .frame(height: 22)
-                        .foregroundStyle(model.tab == tab ? Color.black : Color.white.opacity(0.75))
-                        .background(Capsule().fill(model.tab == tab ? Color.white : Color.white.opacity(0.1)))
+                    HStack(spacing: 6) {
+                        Image(systemName: tab.symbol)
+                        Text(tab.rawValue)
+                    }
+                    .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 26)
+                    .foregroundStyle(selected ? Color.white : .white.opacity(0.56))
+                    .background(.white.opacity(selected ? 0.13 : 0), in: Capsule())
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-            }
-            Spacer(minLength: 8)
-            if let b = model.battery {
-                HStack(spacing: 4) {
-                    Text("\(b.percent)%")
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.8))
-                    BatteryGlyph(percent: b.percent, charging: b.pluggedIn,
-                                 tint: b.pluggedIn ? mint : (b.percent <= 20 ? alertRed : .white.opacity(0.85)))
-                }
-                .help(b.minutesLeft.map { "\($0 / 60)h \($0 % 60)m \(b.pluggedIn ? "to full" : "left")" } ?? "")
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
+        .padding(3)
+        .background(.white.opacity(0.055), in: Capsule())
         .padding(.horizontal, 16)
+        .accessibilityElement(children: .contain)
     }
 
     func mediaRow(now: Date) -> some View {
-        let np = model.nowPlaying
-        return HStack(spacing: 12) {
-            Artwork(image: model.artwork, size: 76, radius: 12)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(np?.title ?? "")
-                            .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white).lineLimit(1)
-                        Text(np.map { [$0.artist, $0.album].filter { !$0.isEmpty }.joined(separator: " · ") } ?? "")
-                            .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.6)).lineLimit(1)
-                    }
-                    Spacer(minLength: 4)
-                    Equalizer(playing: np?.playing == true, tint: mint)
-                }
-                if let np { Scrubber(np: np, now: now) { model.actions.media(.seek($0)) } }
+        Group {
+            if let np = model.nowPlaying {
                 HStack(spacing: 14) {
-                    Spacer()
-                    MediaButton(symbol: "backward.fill", size: 13) { model.actions.media(.previous) }
-                    MediaButton(symbol: np?.playing == true ? "pause.fill" : "play.fill", size: 18) { model.actions.media(.toggle) }
-                    MediaButton(symbol: "forward.fill", size: 13) { model.actions.media(.next) }
-                    Spacer()
+                    Artwork(image: model.artwork, sample: model.previewMode, size: 78, radius: 11)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "waveform").font(.system(size: 9, weight: .semibold))
+                            Text(model.previewMode ? "Sample record" : np.source.rawValue)
+                        }
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(mint)
+                        HStack(spacing: 6) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(np.title)
+                                    .font(.system(size: 19, weight: .semibold))
+                                    .lineLimit(1)
+                                Text(np.artist.isEmpty ? np.album : np.artist)
+                                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.66))
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 2)
+                            HStack(spacing: 1) {
+                                MediaButton(symbol: "backward.fill", size: 11) { model.actions.media(.previous) }
+                                MediaButton(symbol: np.playing ? "pause.fill" : "play.fill", size: 16) { model.actions.media(.toggle) }
+                                MediaButton(symbol: "forward.fill", size: 11) { model.actions.media(.next) }
+                            }
+                        }
+                        Scrubber(np: np, now: now) { model.actions.media(.seek($0)) }
+                    }
                 }
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity)
+                .frame(height: 100)
+                .background(playerBackground)
+                .padding(.horizontal, 16)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 4)
+    }
+
+    private var playerBackground: some View {
+        RoundedRectangle(cornerRadius: 17, style: .continuous)
+            .fill(LinearGradient(colors: [Color(red: 0.16, green: 0.14, blue: 0.14),
+                                          Color(red: 0.09, green: 0.095, blue: 0.105)],
+                                 startPoint: .topLeading, endPoint: .bottomTrailing))
+            .overlay { RoundedRectangle(cornerRadius: 17).strokeBorder(.white.opacity(0.07)) }
     }
 
     func mediaEmptyRow() -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "music.note").foregroundStyle(.white.opacity(0.6))
-            Text("Play something in Spotify or Music")
-                .font(.system(size: 12, weight: .medium, design: .rounded)).foregroundStyle(.white.opacity(0.7))
-            MediaButton(symbol: "play.fill", size: 13) { model.actions.media(.toggle) }
+        HStack(spacing: 13) {
+            Image(systemName: "music.note")
+                .font(.system(size: 26, weight: .light))
+                .foregroundStyle(.white.opacity(0.70))
+                .frame(width: 56, height: 56)
+                .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 11))
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Nothing playing").font(.system(size: 16, weight: .semibold))
+                Text("Play audio in Music or Spotify.").font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if let music = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Music") {
+                Button("Open Music") { NSWorkspace.shared.open(music) }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
         }
+        .padding(.horizontal, 14)
+        .frame(height: 100)
+        .background(playerBackground)
+        .padding(.horizontal, 16)
     }
 
     func slidersRow() -> some View {
@@ -256,6 +287,7 @@ struct BatteryGlyph: View {
 
 struct Artwork: View {
     var image: NSImage?
+    var sample = false
     var size: CGFloat
     var radius: CGFloat
 
@@ -263,6 +295,8 @@ struct Artwork: View {
         Group {
             if let image {
                 Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+            } else if sample {
+                DuskSleeve()
             } else {
                 ZStack {
                     LinearGradient(colors: [purple.opacity(0.9), mint.opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -279,16 +313,17 @@ struct Artwork: View {
 
 /// Four bars that dance while music plays and settle flat when paused.
 struct Equalizer: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var playing: Bool
     var tint: Color
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: !playing)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: !playing || reduceMotion)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             HStack(alignment: .center, spacing: 2.5) {
                 ForEach(0..<4, id: \.self) { i in
                     let phase = sin(t * (5.5 + Double(i) * 1.7) + Double(i) * 1.3)
-                    Capsule().fill(tint).frame(width: 3, height: playing ? 5 + 9 * CGFloat((phase + 1) / 2) : 3)
+                    Capsule().fill(tint).frame(width: 3, height: playing && !reduceMotion ? 5 + 9 * CGFloat((phase + 1) / 2) : 3)
                 }
             }
             .frame(height: 16)
@@ -319,7 +354,14 @@ struct Scrubber: View {
                     seek(np.duration * min(max(value.location.x / geo.size.width, 0), 1))
                 })
             }
-            .frame(height: 12)
+            .frame(height: 18)
+            .accessibilityElement()
+            .accessibilityLabel("Playback position")
+            .accessibilityValue(Self.time(elapsed))
+            .accessibilityAdjustableAction { direction in
+                guard np.duration > 0 else { return }
+                seek(min(np.duration, max(0, elapsed + (direction == .increment ? 10 : -10))))
+            }
             Text("-" + Self.time(max(np.duration - elapsed, 0))).frame(width: 38, alignment: .trailing)
         }
         .font(.system(size: 10, weight: .medium, design: .rounded).monospacedDigit())
@@ -327,12 +369,20 @@ struct Scrubber: View {
     }
 
     static func time(_ seconds: Double) -> String {
-        let t = Int(seconds)
+        let t = seconds.isFinite ? Int(min(max(0, seconds), 86_400_000)) : 0
         return String(format: "%d:%02d", t / 60, t % 60)
     }
 }
 
 struct MediaButton: View {
+    private var title: String {
+        switch symbol {
+        case "backward.fill": "Previous track"
+        case "forward.fill": "Next track"
+        case "pause.fill": "Pause"
+        default: "Play"
+        }
+    }
     let symbol: String
     let size: CGFloat
     let action: () -> Void
@@ -345,10 +395,12 @@ struct MediaButton: View {
                 .foregroundStyle(.white)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: size + 18, height: size + 12)
-                .background(Circle().fill(.white.opacity(hover ? 0.14 : 0)))
+                .background(Circle().fill(.white.opacity(hover ? 0.2 : size >= 16 ? 0.11 : 0)))
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
+        .accessibilityLabel(title)
+        .help(title)
     }
 }
 
@@ -369,19 +421,28 @@ struct SliderLine: View {
                     .frame(width: 20)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Toggle mute")
             .disabled(tapSymbol == nil)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.14))
                     Capsule().fill(tint).frame(width: max(8, geo.size.width * clamped))
                 }
+                .frame(height: 8)
+                .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { g in
                     guard geo.size.width > 0 else { return }
                     set(Float(min(max(g.location.x / geo.size.width, 0), 1)))
                 })
             }
-            .frame(height: 8)
+            .frame(height: 24)
+            .accessibilityElement()
+            .accessibilityLabel(tapSymbol == nil ? "Brightness" : "Volume")
+            .accessibilityValue("\\(Int((clamped * 100).rounded())) percent")
+            .accessibilityAdjustableAction { direction in
+                set(min(1, max(0, value + (direction == .increment ? 0.05 : -0.05))))
+            }
             Text("\(Int((clamped * 100).rounded()))")
                 .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.7))
