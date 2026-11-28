@@ -7,7 +7,7 @@ import IOKit.pwr_mgt
 
 // The notch's "system" side, in the spirit of Sapphire / NotchNook / Boring Notch:
 // now playing with controls, a volume + brightness HUD, battery and charging alerts, and quick toggles.
-// Everything here is read locally; nothing leaves the Mac.
+// Spotify provides a remote artwork URL; other readings come from local macOS services.
 
 // MARK: - Now playing
 
@@ -58,7 +58,8 @@ final class ScriptRunner: @unchecked Sendable {
     }
 }
 
-/// Polls the running players once a second. Only asks apps that are already running, so it never launches one.
+/// Player notifications deliver track changes immediately. A slower reconciliation pass picks up
+/// seeks, missed notifications and players that only expose the system now-playing interface.
 @MainActor
 final class NowPlayingMonitor {
     var onChange: (NowPlaying?) -> Void = { _ in }
@@ -67,16 +68,40 @@ final class NowPlayingMonitor {
     private var timer: Timer?
     private var artworkID: String?
     private var polling = false
+    private var needsRefresh = false
+    private var distributedObservers: [NSObjectProtocol] = []
+    private var workspaceObservers: [NSObjectProtocol] = []
 
     private static let spotifyID = "com.spotify.client"
     private static let musicID = "com.apple.Music"
     private static let separator = "|~|"
 
     func start() {
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.poll() }
+        for name in ["com.spotify.client.PlaybackStateChanged", "com.apple.Music.playerInfo"] {
+            let token = DistributedNotificationCenter.default().addObserver(
+                forName: Notification.Name(name), object: nil, queue: .main
+            ) { [weak self] _ in MainActor.assumeIsolated { self?.poll() } }
+            distributedObservers.append(token)
+        }
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            workspaceObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                MainActor.assumeIsolated {
+                    if app?.bundleIdentifier == Self.spotifyID || app?.bundleIdentifier == Self.musicID { self?.poll() }
+                }
+            })
         }
         poll()
+    }
+
+    private func schedulePoll() {
+        timer?.invalidate()
+        let interval: TimeInterval = current?.playing == true ? 5 : 12
+        timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.poll() }
+        }
+        timer?.tolerance = interval / 5
     }
 
     private static func script(for source: NowPlaying.Source) -> String {
@@ -103,21 +128,24 @@ final class NowPlayingMonitor {
     }
 
     private func poll() {
-        guard !polling else { return }
+        if polling { needsRefresh = true; return }
+        timer?.invalidate()
+        polling = true
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
         var sources: [NowPlaying.Source] = []
         if running.contains(Self.spotifyID) { sources.append(.spotify) }
         if running.contains(Self.musicID) { sources.append(.music) }
         guard !sources.isEmpty else { pollSystem(); return }
-        polling = true
         read(sources, found: [])
     }
 
     /// Reads each running player in turn and keeps the one that's playing (else the first with a track).
     private func read(_ sources: [NowPlaying.Source], found: [NowPlaying]) {
         guard let source = sources.first else {
-            polling = false
-            if let pick = found.first(where: { $0.playing }) ?? found.first { publish(pick) } else { pollSystem() }
+            if let pick = found.first(where: { $0.playing }) ?? found.first {
+                publish(pick)
+                finishPoll()
+            } else { pollSystem() }
             return
         }
         ScriptRunner.shared.run(Self.script(for: source)) { [weak self] text in
@@ -137,17 +165,31 @@ final class NowPlayingMonitor {
                 self.artworkID = np?.trackID
                 self.onArtwork(art.flatMap(NSImage.init(data:)))
             }
-            self.current = np
-            self.onChange(np)
+            self.updateCurrent(np)
+            self.finishPoll()
         }
     }
 
+    private func finishPoll() {
+        polling = false
+        if needsRefresh {
+            needsRefresh = false
+            poll()
+        } else { schedulePoll() }
+    }
+
+    private func updateCurrent(_ next: NowPlaying?) {
+        guard current != next else { return }
+        current = next
+        onChange(next)
+    }
+
     private func publish(_ np: NowPlaying) {
-        current = np
-        onChange(np)
+        updateCurrent(np)
         guard np.trackID != artworkID else { return }
         artworkID = np.trackID
         let id = np.trackID
+        onArtwork(nil)
         if let url = np.artworkURL.flatMap(URL.init(string:)) {
             Task { [weak self] in
                 let data = try? await URLSession.shared.data(from: url).0
@@ -161,8 +203,6 @@ final class NowPlayingMonitor {
                     self.onArtwork(data.flatMap(NSImage.init(data:)))
                 }
             }
-        } else {
-            onArtwork(nil)
         }
     }
 
@@ -242,7 +282,7 @@ final class AudioController {
     private(set) var volume: Float = 0
     private(set) var muted = false
     private var device = AudioDeviceID(0)
-    private var listening: Set<AudioDeviceID> = []
+    private var volumeListeners: [(AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
 
     func start() {
         device = Self.defaultDevice()
@@ -253,7 +293,14 @@ final class AudioController {
         AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, DispatchQueue.main) { [weak self] _, _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.device = Self.defaultDevice()
+                let next = Self.defaultDevice()
+                guard self.device != next else { return }
+                for (address, block) in self.volumeListeners {
+                    var address = address
+                    AudioObjectRemovePropertyListenerBlock(self.device, &address, .main, block)
+                }
+                self.volumeListeners.removeAll()
+                self.device = next
                 self.listen(to: self.device)
                 self.changed()
             }
@@ -286,12 +333,14 @@ final class AudioController {
     }
 
     private func listen(to device: AudioDeviceID) {
-        guard !listening.contains(device) else { return }
-        listening.insert(device)
+        guard device != kAudioObjectUnknown else { return }
         for selector in [kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyMute] {
             var address = Self.address(selector)
-            AudioObjectAddPropertyListenerBlock(device, &address, DispatchQueue.main) { [weak self] _, _ in
+            let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
                 MainActor.assumeIsolated { self?.changed() }
+            }
+            if AudioObjectAddPropertyListenerBlock(device, &address, .main, block) == noErr {
+                volumeListeners.append((address, block))
             }
         }
     }
@@ -304,19 +353,23 @@ final class AudioController {
         onChange(v, m)
     }
 
-    func setVolume(_ level: Float) {
+    @discardableResult func setVolume(_ level: Float) -> Bool {
         var value = Float32(min(max(level, 0), 1))
         var address = Self.address(kAudioHardwareServiceDeviceProperty_VirtualMainVolume)
-        AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<Float32>.size), &value)
-        if muted, value > 0 { setMuted(false) }
+        guard AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<Float32>.size), &value) == noErr else { return false }
+        if muted, value > 0 { _ = setMuted(false) }
+        changed()
+        return true
     }
 
-    func toggleMute() { setMuted(!muted) }
+    @discardableResult func toggleMute() -> Bool { setMuted(!muted) }
 
-    private func setMuted(_ on: Bool) {
+    private func setMuted(_ on: Bool) -> Bool {
         var value = UInt32(on ? 1 : 0)
         var address = Self.address(kAudioDevicePropertyMute)
-        AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value)
+        guard AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value) == noErr else { return false }
+        changed()
+        return true
     }
 }
 
@@ -348,19 +401,21 @@ final class BrightnessController {
         return unsafeBitCast(symbol, to: GetFn.self)(display, &value) == 0 ? value : nil
     }
 
-    func set(_ value: Float) {
-        guard let h = Self.handle, let symbol = dlsym(h, "DisplayServicesSetBrightness") else { return }
+    @discardableResult func set(_ value: Float) -> Bool {
+        guard let h = Self.handle, let symbol = dlsym(h, "DisplayServicesSetBrightness") else { return false }
         let v = min(max(value, 0), 1)
-        _ = unsafeBitCast(symbol, to: SetFn.self)(display, v)
+        guard unsafeBitCast(symbol, to: SetFn.self)(display, v) == 0 else { return false }
         level = v
         quietUntil = Date().addingTimeInterval(0.6)
+        return true
     }
 
-    /// No public "brightness changed" event: a cheap read every 0.4 s catches the keys.
+    /// Hardware keys handled by the island update immediately. Reconcile Control Centre and
+    /// non-intercepted changes periodically, allowing macOS to coalesce wakeups.
     func start() {
         level = read()
         guard level != nil else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, let value = self.read() else { return }
                 if let old = self.level, abs(value - old) > 0.004 {
@@ -369,6 +424,7 @@ final class BrightnessController {
                 }
             }
         }
+        timer?.tolerance = 0.2
     }
 }
 
@@ -406,8 +462,11 @@ final class BatteryMonitor {
         observer = NotificationCenter.default.addObserver(forName: .islandPowerChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh() }
+        if source == nil {
+            timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refresh() }
+            }
+            timer?.tolerance = 10
         }
         refresh()
     }
@@ -468,8 +527,16 @@ final class SystemToggles {
     var darkMode: Bool { UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark" }
 
     /// Asks System Events (macOS shows an Automation prompt the first time).
-    func toggleDarkMode() {
-        ScriptRunner.shared.run("tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode")
+    func toggleDarkMode(completion: @escaping @MainActor @Sendable (Bool) -> Void) {
+        ScriptRunner.shared.run("""
+        tell application "System Events" to tell appearance preferences
+            set dark mode to not dark mode
+            return dark mode as string
+        end tell
+        """) { result in
+            guard let result, ["true", "false"].contains(result) else { return }
+            MainActor.assumeIsolated { completion(result == "true") }
+        }
     }
 
     func lockScreen() {
@@ -524,24 +591,23 @@ final class SystemServices {
     func start(model: IslandModel) {
         let step: Float = 1.0 / 16   // the same steps as the macOS keys
         keys.onKey = { [weak self, weak model] key in
-            guard let self, let model else { return }
+            guard let self, let model else { return false }
             switch key {
             case .volumeUp, .volumeDown:
                 let next = min(max(((self.audio.volume / step).rounded() + (key == .volumeUp ? 1 : -1)) * step, 0), 1)
-                self.audio.setVolume(next)
-                model.volume = next
-                model.muted = false
-                model.flash(.volume(next, muted: false))
+                guard self.audio.setVolume(next) else { return false }
+                model.flash(.volume(self.audio.volume, muted: self.audio.muted))
             case .mute:
-                self.audio.toggleMute()
-                model.flash(.volume(model.volume, muted: !model.muted))
+                guard self.audio.toggleMute() else { return false }
+                model.flash(.volume(self.audio.volume, muted: self.audio.muted))
             case .brightnessUp, .brightnessDown:
-                let current = self.brightness.level ?? 0.5
+                guard let current = self.brightness.level else { return false }
                 let next = min(max(((current / step).rounded() + (key == .brightnessUp ? 1 : -1)) * step, 0), 1)
-                self.brightness.set(next)
+                guard self.brightness.set(next) else { return false }
                 model.brightness = next
                 model.flash(.brightness(next))
             }
+            return true
         }
         nowPlaying.onChange = { [weak model] np in model?.nowPlaying = np }
         nowPlaying.onArtwork = { [weak model] image in model?.artwork = image }
@@ -570,14 +636,11 @@ final class SystemServices {
 
         model.actions = SystemActions(
             media: { [weak self] command in self?.nowPlaying.send(command) },
-            setVolume: { [weak self, weak model] level in
-                self?.audio.setVolume(level)
-                model?.volume = level
-            },
+            setVolume: { [weak self] level in _ = self?.audio.setVolume(level) },
             toggleMute: { [weak self] in self?.audio.toggleMute() },
             setBrightness: { [weak self, weak model] level in
-                self?.brightness.set(level)
-                model?.brightness = level
+                guard let self, self.brightness.set(level) else { return }
+                model?.brightness = self.brightness.level
             },
             toggleKeepAwake: { [weak self, weak model] in
                 guard let self else { return }
@@ -588,8 +651,7 @@ final class SystemServices {
                 model?.wifiOn = self.toggles.toggleWiFi()
             },
             toggleDarkMode: { [weak self, weak model] in
-                self?.toggles.toggleDarkMode()
-                model?.darkMode.toggle()
+                self?.toggles.toggleDarkMode { [weak model] darkMode in model?.darkMode = darkMode }
             },
             lock: { [weak self] in self?.toggles.lockScreen() },
             sleepDisplay: { [weak self] in self?.toggles.sleepDisplay() },
@@ -611,27 +673,32 @@ final class SystemServices {
 
 // MARK: - Media keys (replaces the macOS volume / brightness popups)
 
-/// Swallows the volume, mute and brightness keys and applies them itself, so macOS never draws its own
-/// popup and the island's HUD is the only one. Needs Accessibility permission (macOS asks once); until it's
-/// granted, the keys behave normally.
+/// Handles plain media keys only when the device accepts the change. Modified shortcuts and
+/// unsupported routes stay with macOS. The status menu is the only place that prompts for access.
 @MainActor
 final class MediaKeyInterceptor {
-    enum Key { case volumeUp, volumeDown, mute, brightnessUp, brightnessDown }
-    var onKey: (Key) -> Void = { _ in }
+    enum Key: Hashable { case volumeUp, volumeDown, mute, brightnessUp, brightnessDown }
+    var onKey: (Key) -> Bool = { _ in false }
+    fileprivate var handledKeys: Set<Key> = []
     nonisolated(unsafe) fileprivate static var current: MediaKeyInterceptor?
     nonisolated(unsafe) fileprivate static var tap: CFMachPort?
-    private var retry: Timer?
+    private var activationObserver: NSObjectProtocol?
 
     func start() {
         Self.current = self
+        _ = install()
+    }
+
+    func requestAccess() {
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-        guard !install() else { return }
-        // Picks up the permission as soon as it's granted, without a relaunch.
-        retry = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+        guard !install(), activationObserver == nil else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        activationObserver = center.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.install() else { return }
-                self.retry?.invalidate()
-                self.retry = nil
+                guard let self, self.install(), let observer = self.activationObserver else { return }
+                NSWorkspace.shared.notificationCenter.removeObserver(observer)
+                self.activationObserver = nil
             }
         }
     }
@@ -678,6 +745,13 @@ private func mediaKeyCallback(proxy: CGEventTapProxy, type: CGEventType, event: 
         down = type == .keyDown
     }
     guard let key else { return Unmanaged.passUnretained(event) }
-    if down { MainActor.assumeIsolated { MediaKeyInterceptor.current?.onKey(key) } }
-    return nil   // swallowed: macOS shows no popup
+    let plainKey = event.flags.intersection([.maskShift, .maskControl, .maskAlternate, .maskCommand]).isEmpty
+    let consumed = MainActor.assumeIsolated {
+        guard let interceptor = MediaKeyInterceptor.current else { return false }
+        if !down { return interceptor.handledKeys.remove(key) != nil }
+        guard plainKey, interceptor.onKey(key) else { return false }
+        interceptor.handledKeys.insert(key)
+        return true
+    }
+    return consumed ? nil : Unmanaged.passUnretained(event)
 }

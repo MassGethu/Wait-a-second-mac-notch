@@ -128,7 +128,11 @@ final class IslandPanelController {
     }
 
     private func updateClickThrough() {
-        panel.ignoresMouseEvents = !NotchGeometry.containsCursor(NSEvent.mouseLocation, in: pillRect)
+        setAcceptsClicks(NotchGeometry.containsCursor(NSEvent.mouseLocation, in: pillRect))
+    }
+
+    private func setAcceptsClicks(_ accepts: Bool) {
+        if panel.ignoresMouseEvents == accepts { panel.ignoresMouseEvents = !accepts }
     }
 
     private func handle(_ event: NSEvent) {
@@ -156,10 +160,16 @@ final class IslandPanelController {
     }
 
     private func trackPointer() {
-        let rect = pillRect
         let point = NSEvent.mouseLocation
+        // Most pointer events arrive far from the island. Skip widget layout and AppKit updates there.
+        if !model.hovered && enterTask == nil && !NotchGeometry.containsCursor(point, in: panel.frame) {
+            waitForExit = false
+            setAcceptsClicks(false)
+            return
+        }
+        let rect = pillRect
         let inside = NotchGeometry.containsCursor(point, in: rect)
-        panel.ignoresMouseEvents = !inside
+        setAcceptsClicks(inside)
         guard !model.pinnedHover else { return }
         // Hysteresis belongs to hover alone; the transparent margin always passes clicks through.
         let hoverBounds = rect.insetBy(dx: -Self.hoverSlop, dy: -Self.hoverSlop).intersection(screenFrame)
