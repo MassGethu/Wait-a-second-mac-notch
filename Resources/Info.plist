@@ -18,6 +18,9 @@
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
+    <!-- Now playing reads Spotify/Music, and Dark mode asks System Events. -->
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Wait a Second Island shows what Spotify or Music is playing, controls playback, and switches Dark mode from the notch.</string>
     <!-- Menu-bar app: no Dock icon, no app menu. -->
     <key>LSUIElement</key>
     <true/>

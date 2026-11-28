@@ -116,3 +116,19 @@ Status labels: **VERIFIED ON MAC** means run and checked on the MacBook Air (Mac
 - 12 Nov: Xcode 27.2 installed. Kept SwiftPM (Xcode opens `Package.swift` directly) instead of
   adding an `.xcodeproj`, so there's one build setup and the scripts keep working without Xcode.
 - No viewfinder or capture-like icons (same rule as Android).
+
+## System island (Sapphire / NotchNook-style), added 28 Nov 2026
+
+`Sources/WaitaSecondIsland/SystemMonitors.swift` (data + actions) and `IslandSystemViews.swift` (UI).
+
+| Feature | How | Status |
+|---|---|---|
+| Volume HUD in the wings (icon + level bar) | CoreAudio listener on the default output device | VERIFIED on this Mac |
+| Brightness HUD + slider | private DisplayServices, read every 0.4 s | Slider VERIFIED (reads 44%); HUD on key press NOT VERIFIED |
+| Hover panel with Focus / Media / Controls tabs, battery % | `IslandModel.Tab`, `rows(at:)` | VERIFIED (Media, Controls) |
+| Now playing: artwork, title, scrubber, prev/play/next, equaliser | AppleScript to Spotify / Music (only if already running); MediaRemote for other players | Empty state VERIFIED; live track NOT VERIFIED (nothing playing). First use shows an Automation prompt |
+| Charging / unplugged / low-battery (20/10/5%) / charged alerts | IOKit power-source notifications | NOT VERIFIED (needs plugging in) |
+| Toggles: Sound, Keep awake, Dark mode, Wi-Fi, Lock, Screen off, Screenshot, Statistics | CoreAudio, IOPMAssertion, System Events, CoreWLAN, login.framework, pmset | States read correctly; taps NOT VERIFIED |
+
+Debug: `open build/WaitaSecondIsland.app --args --hover Controls` pins the panel open on a tab.
+Limit: on macOS 15.4+ MediaRemote no longer reports what browsers play, so YouTube in Chrome shows no track (play/pause/skip keys still go through).

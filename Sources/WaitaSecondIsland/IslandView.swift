@@ -63,6 +63,8 @@ struct IslandView: View {
             .animation(.spring(response: 0.32, dampingFraction: 0.8), value: model.hovered)
             .animation(.spring(response: 0.36, dampingFraction: 0.75), value: model.dmCheckin)
             .animation(.spring(response: 0.36, dampingFraction: 0.8), value: model.hasContent)
+            .animation(.spring(response: 0.34, dampingFraction: 0.78), value: model.hud)
+            .animation(.spring(response: 0.3, dampingFraction: 0.85), value: model.tab)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
     }
@@ -87,6 +89,8 @@ struct IslandView: View {
                 Circle().fill(strictOrange).frame(width: 7, height: 7)
                 label(i.siteName)
             }
+        } else if !model.hovered, let hud = model.hud {
+            hudLeft(hud)
         } else if let scroll = model.scrolling(at: now) {
             label(scroll.count(scroll.videos))
         } else if let s = model.session {
@@ -99,6 +103,8 @@ struct IslandView: View {
                     label(s.topic).lineLimit(1).truncationMode(.tail)
                 }
             }
+        } else if let np = model.nowPlaying, np.playing {
+            mediaLeft(np)
         } else {
             label("Wait a Second").opacity(0.8)
         }
@@ -109,10 +115,14 @@ struct IslandView: View {
             label("\(checkin.minutes) min")
         } else if let i = model.showsIntervention(at: now) {
             label(i.resetting ? "Resetting…" : "In Chrome").opacity(0.7)
+        } else if !model.hovered, let hud = model.hud {
+            hudRight(hud)
         } else if let scroll = model.scrolling(at: now) {
             label(Clock.elapsed(ms: scroll.stretchMs(at: now.epochMs)))
         } else if let s = model.session {
             label(Clock.countdown(ms: s.remainingMs(at: now)))
+        } else if let np = model.nowPlaying, np.playing {
+            mediaRight()
         } else {
             HStack(spacing: 5) {
                 Circle().fill(model.connected ? mint : Color.gray).frame(width: 6, height: 6)
@@ -157,6 +167,16 @@ struct IslandView: View {
         case .tracking:
             // The counter is opt-in; offer it where its absence is noticed.
             IslandButton(title: "Count Reels & Shorts", symbol: "plus.circle") { model.send(.enableTracking) }
+        case .tabs:
+            tabBar()
+        case .media:
+            mediaRow(now: now)
+        case .mediaEmpty:
+            mediaEmptyRow()
+        case .sliders:
+            slidersRow()
+        case .toggles:
+            togglesRow()
         case .next:
             if let n = model.nextSchedule { caption(Self.nextLine(n, now: now)).lineLimit(1) }
         }

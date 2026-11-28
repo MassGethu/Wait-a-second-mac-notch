@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import IslandCore
 import Observation
@@ -32,6 +33,49 @@ final class IslandModel {
     /// Changes on every new video so the view can replay the "+1" pop.
     var popCount = 0
 
+    // MARK: System (Sapphire-style): filled by `SystemServices`
+
+    var nowPlaying: NowPlaying?
+    var artwork: NSImage?
+    var battery: BatteryState?
+    var volume: Float = 0
+    var muted = false
+    var brightness: Float?
+    var keepAwake = false
+    var wifiOn = false
+    var darkMode = false
+    var actions = SystemActions()
+    /// A short system alert shown in the wings (volume, brightness, charging, low battery).
+    private(set) var hud: HUD?
+
+    enum HUD: Equatable {
+        case volume(Float, muted: Bool), brightness(Float), charging(Int), onBattery(Int), lowBattery(Int), charged
+    }
+
+    /// The hover panel's pages.
+    enum Tab: String, CaseIterable, Hashable { case focus = "Focus", media = "Media", controls = "Controls" }
+    var tab: Tab = .focus
+    /// Debug (`--hover <tab>`): keep the panel open whatever the pointer does.
+    var pinnedHover = false
+
+    private var hudTask: Task<Void, Never>?
+
+    func flash(_ next: HUD, seconds: Double = 1.6) {
+        hud = next
+        hudTask?.cancel()
+        hudTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            self?.hud = nil
+        }
+    }
+
+    /// Hover opens on what matters now: Focus while a session or scroll runs, else Media when something plays.
+    func beginHover() {
+        if session != nil || scrolling(at: Date()) != nil { tab = .focus } else if nowPlaying != nil { tab = .media }
+        hovered = true
+    }
+
     /// Set by `IslandPanelController` from the screen's notch.
     var notchWidth: CGFloat = 185
     var pillHeight: CGFloat = 32
@@ -55,8 +99,14 @@ final class IslandModel {
     /// One row below the notch. The view draws them in this order; the panel's hover area adds up their heights.
     enum Row: Hashable {
         case checkin, notice, today, controls, tracking, next
+        case tabs, media, mediaEmpty, sliders, toggles
         var height: CGFloat {
             switch self {
+            case .tabs: 32
+            case .media: 104
+            case .mediaEmpty: 44
+            case .sliders: 58
+            case .toggles: 100
             case .checkin: IslandModel.checkinHeight
             case .notice, .controls, .tracking: IslandModel.controlsHeight
             case .today, .next: IslandModel.lineHeight
@@ -84,11 +134,18 @@ final class IslandModel {
     func rows(at now: Date) -> [Row] {
         if dmCheckin != nil { return [.checkin] }
         if !hovered { return showsNotice(at: now) ? [.notice] : [] }
-        var rows: [Row] = []
-        if connected, today != nil { rows.append(.today) }
-        rows.append(.controls)
-        if offersTracking { rows.append(.tracking) }
-        if connected, session == nil, nextSchedule != nil { rows.append(.next) }
+        var rows: [Row] = [.tabs]
+        switch tab {
+        case .focus:
+            if connected, today != nil { rows.append(.today) }
+            rows.append(.controls)
+            if offersTracking { rows.append(.tracking) }
+            if connected, session == nil, nextSchedule != nil { rows.append(.next) }
+        case .media:
+            rows.append(nowPlaying == nil ? .mediaEmpty : .media)
+        case .controls:
+            rows += [.sliders, .toggles]
+        }
         return rows
     }
 
@@ -105,10 +162,12 @@ final class IslandModel {
     }
 
     /// Something to show beside the notch. With nothing, the pill is just the notch (invisible on the bezel).
-    var hasContent: Bool { doomscroll?.since != nil || session != nil || dmCheckin != nil }
+    var hasContent: Bool {
+        doomscroll?.since != nil || session != nil || dmCheckin != nil || hud != nil || nowPlaying?.playing == true
+    }
 
     var wingWidth: CGFloat {
-        if expanded || hovered || dmCheckin != nil || noticeUntil != nil || (intervention != nil && session != nil) { return 132 }
+        if expanded || hovered || hud != nil || dmCheckin != nil || noticeUntil != nil || (intervention != nil && session != nil) { return 132 }
         return hasContent ? 96 : 0
     }
 

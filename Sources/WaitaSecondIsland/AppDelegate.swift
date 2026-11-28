@@ -8,6 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var bridge: BridgeServer?
     private let recorder = UsageRecorder()
+    /// Now playing, volume/brightness HUD, battery and quick toggles.
+    private let system = SystemServices()
     private lazy var stats = StatsModel(recorder: recorder) { [weak self] command in self?.bridge?.send(command) }
     private lazy var statsWindow = StatsWindowController(model: stats)
 
@@ -16,6 +18,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         startBridge()
         model.openStats = { [weak self] in self?.statsWindow.show() }
         island = IslandPanelController(model: model)
+        system.start(model: model)
+        // Debug: open the hover panel on a tab without the pointer, e.g. `--hover Controls`.
+        if let i = CommandLine.arguments.firstIndex(of: "--hover"), i + 1 < CommandLine.arguments.count,
+           let tab = IslandModel.Tab(rawValue: CommandLine.arguments[i + 1]) {
+            model.tab = tab
+            model.hovered = true
+            model.pinnedHover = true
+        }
         island?.show()
         installStatusItem()
         if CommandLine.arguments.contains("--demo") { model.startDemoScrolling() }

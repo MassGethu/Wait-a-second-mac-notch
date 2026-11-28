@@ -93,12 +93,13 @@ final class IslandPanelController {
     }
 
     private func trackPointer() {
+        if model.pinnedHover { panel.ignoresMouseEvents = false; return }
         let inside = pillRect.contains(NSEvent.mouseLocation)
         panel.ignoresMouseEvents = !inside
         if inside {
             leaveTask?.cancel()
             leaveTask = nil
-            if !model.hovered { model.hovered = true }
+            if !model.hovered { model.beginHover() }
         } else if model.hovered, leaveTask == nil {
             // A short delay so moving between buttons, or brushing the edge, doesn't collapse it.
             leaveTask = Task { [weak self] in
