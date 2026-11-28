@@ -55,7 +55,7 @@ struct IslandView: View {
                 let rows = model.rows(at: now)
                 if !rows.isEmpty {
                     VStack(spacing: 0) {
-                        ForEach(rows, id: \.self) { row in self.row(row, now: now).frame(height: row.height) }
+                        ForEach(rows, id: \.self) { row in self.row(row, now: now).frame(height: model.height(for: row)) }
                     }
                     .padding(.bottom, 4)
                     .transition(.opacity.combined(with: .move(edge: .top)))
@@ -278,7 +278,18 @@ struct IslandView: View {
 
     @ViewBuilder private func controls(now: Date) -> some View {
         HStack(spacing: 8) {
-            if !model.connected {
+            if model.previewMode {
+                if let session = model.session {
+                    caption(session.topic)
+                    Spacer()
+                    caption(Clock.countdown(ms: session.remainingMs(at: now)))
+                    IslandButton(title: "End", symbol: "stop.fill") { model.clearDemoSession() }
+                } else {
+                    caption("Preview a focus session")
+                    Spacer()
+                    IslandButton(title: "Start demo", symbol: "play.fill") { model.demoScheduled() }
+                }
+            } else if !model.connected {
                 caption("Open Chrome with Wait a Second to connect")
             } else if let s = model.session {
                 // No pause: once started, a session runs until it ends (extend or end only).
@@ -299,8 +310,11 @@ struct IslandView: View {
                 IslandButton(title: "Open", symbol: "arrow.up.forward.app") { model.send(.openPopup) }
             }
             // Statistics + Insights work without Chrome too (Mac screen time).
-            IslandButton(title: nil, symbol: "chart.bar.fill") { model.openStats() }.help("Statistics")
+            if !model.previewMode {
+                IslandButton(title: "Statistics", symbol: "chart.bar.fill") { model.openStats() }
+            }
         }
+        .padding(.horizontal, 16)
     }
 
     private func label(_ text: String) -> some View {
@@ -342,7 +356,7 @@ private struct IslandButton: View {
             .font(.system(size: 12, weight: .semibold, design: .rounded))
             .foregroundStyle(.white.opacity(enabled ? 1 : 0.4))
             .padding(.horizontal, title == nil ? 9 : 12).padding(.vertical, 6)
-            .frame(maxWidth: 220)
+            .frame(maxWidth: title == nil ? 34 : nil)
             .background(Capsule().fill(prominent ? tint.opacity(hovering ? 0.75 : 0.55) : .white.opacity(hovering && enabled ? 0.2 : 0.11)))
         }
         .buttonStyle(.plain)

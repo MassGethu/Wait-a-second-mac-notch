@@ -161,7 +161,11 @@ final class IslandModel {
     func rowsShown(at now: Date) -> Bool { !rows(at: now).isEmpty }
 
     /// Height of the rows below the notch.
-    func rowsHeight(at now: Date) -> CGFloat { rows(at: now).reduce(0) { $0 + $1.height } }
+    func height(for row: Row) -> CGFloat {
+        previewMode && row == .toggles ? 50 : row.height
+    }
+
+    func rowsHeight(at now: Date) -> CGFloat { rows(at: now).reduce(0) { $0 + height(for: $1) } }
 
     /// The doomscroll view replaces the focus view while a Reels/Shorts viewer is on screen (Android).
     func scrolling(at now: Date) -> Doomscroll? {

@@ -232,10 +232,12 @@ extension IslandView {
                 model.actions.toggleDarkMode()
             }
             ToggleTile(symbol: "wifi", title: "Wi-Fi", on: model.wifiOn, tint: wifiBlue) { model.actions.toggleWiFi() }
-            ToggleTile(symbol: "lock.fill", title: "Lock", on: false, tint: .white) { model.actions.lock() }
-            ToggleTile(symbol: "display", title: "Screen off", on: false, tint: .white) { model.actions.sleepDisplay() }
-            ToggleTile(symbol: "rectangle.dashed", title: "Screenshot", on: false, tint: .white) { model.actions.screenshot() }
-            ToggleTile(symbol: "chart.bar.fill", title: "Statistics", on: false, tint: .white) { model.openStats() }
+            if !model.previewMode {
+                ToggleTile(symbol: "lock.fill", title: "Lock", on: false, tint: .white) { model.actions.lock() }
+                ToggleTile(symbol: "display", title: "Screen off", on: false, tint: .white) { model.actions.sleepDisplay() }
+                ToggleTile(symbol: "rectangle.dashed", title: "Screenshot", on: false, tint: .white) { model.actions.screenshot() }
+                ToggleTile(symbol: "chart.bar.fill", title: "Statistics", on: false, tint: .white) { model.openStats() }
+            }
         }
         .padding(.horizontal, 16)
     }

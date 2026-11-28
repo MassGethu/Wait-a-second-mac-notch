@@ -24,6 +24,26 @@ or with Command Line Tools alone. `scripts/toolchain.sh` picks Xcode automatical
 open build/WaitaSecondIsland.app --args --demo
 ```
 
+### Try the island
+
+Hover briefly over the camera to unfold the island. Click the header to keep it open while moving the pointer away. A second header click or an outside click dismisses it. The hourglass menu includes **Open Island** and **Expand on Hover** for click-only use.
+
+- **Media** shows playback, transport, a seek bar and output volume. In live mode, start playback in Music or Spotify. Availability depends on the player and macOS permissions.
+- **Shelf** keeps file references for this launch. Drag files or folders from Finder to the notch, or use the plus button. Drag a tile into another app or use its context menu to reveal or remove it.
+- **Controls** groups display, audio and system actions. **Focus** keeps the existing extension controls and statistics together.
+
+For a design preview with an interactive sample record, simulated levels and a working file shelf:
+
+```bash
+open -n build/WaitaSecondIsland.app --args --preview
+```
+
+Preview mode skips the Chrome bridge, usage recorder and system monitors. To export the same SwiftUI layout as Retina PNGs without displaying a window:
+
+```bash
+build/WaitaSecondIsland.app/Contents/MacOS/WaitaSecondIsland --render-island build/previews
+```
+
 **In Xcode:** open `Package.swift` (there's no `.xcodeproj` to maintain). The schemes are
 `WaitaSecondIsland` (the app), `island-host` and `WaitaSecondIsland-Package` (all targets plus
 tests). ⌘U runs the tests. From the command line:
@@ -124,7 +144,7 @@ Status labels: **VERIFIED ON MAC** means run and checked on the MacBook Air (Mac
 | Feature | How | Status |
 |---|---|---|
 | Volume HUD in the wings (icon + level bar) | CoreAudio listener on the default output device | VERIFIED on this Mac |
-| Brightness HUD + slider | private DisplayServices, read every 0.4 s | Slider VERIFIED (reads 44%); HUD on key press NOT VERIFIED |
+| Brightness HUD + slider | private DisplayServices, read every second | Slider VERIFIED (reads 44%); HUD on key press NOT VERIFIED |
 | Hover panel with Focus / Media / Controls tabs, battery % | `IslandModel.Tab`, `rows(at:)` | VERIFIED (Media, Controls) |
 | Now playing: artwork, title, scrubber, prev/play/next, equaliser | AppleScript to Spotify / Music (only if already running); MediaRemote for other players | Empty state VERIFIED; live track NOT VERIFIED (nothing playing). First use shows an Automation prompt |
 | Charging / unplugged / low-battery (20/10/5%) / charged alerts | IOKit power-source notifications | NOT VERIFIED (needs plugging in) |
