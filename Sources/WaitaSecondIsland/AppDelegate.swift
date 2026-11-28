@@ -139,7 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hoverMenuItem = hover
         if !previewMode {
             menu.addItem(withTitle: "Statistics & Insights…", action: #selector(showStats), keyEquivalent: "s").target = self
-            if !AXIsProcessTrusted() {
+            if !system.keys.isInstalled {
                 menu.addItem(withTitle: "Enable Media Key HUD…", action: #selector(enableMediaKeys), keyEquivalent: "").target = self
             }
         }

@@ -689,6 +689,8 @@ final class MediaKeyInterceptor {
         _ = install()
     }
 
+    var isInstalled: Bool { Self.tap != nil }
+
     func requestAccess() {
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
         guard !install(), activationObserver == nil else { return }
