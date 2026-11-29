@@ -14,20 +14,13 @@ extension IslandView {
             .frame(height: 36)
             .background(.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 11))
 
-            Button { model.tab = .shelf } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: "tray")
-                        .foregroundStyle(Color(red: 0.52, green: 0.87, blue: 0.76))
-                    Text("File shelf")
-                    if !model.fileShelf.urls.isEmpty {
-                        Text("\(model.fileShelf.urls.count)").monospacedDigit().foregroundStyle(.secondary)
-                    }
-                    Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 14)
-                .frame(height: 36)
-                .background(.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 11))
+            Button { model.menuOpen.toggle() } label: {
+                Label("Home", systemImage: "line.3.horizontal")
+                    .padding(.horizontal, 14)
+                    .frame(height: 36)
+                    .background(.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 11))
             }
+            .accessibilityLabel("Open Home menu")
             .buttonStyle(.plain)
         }
         .font(.system(size: 12, weight: .medium))

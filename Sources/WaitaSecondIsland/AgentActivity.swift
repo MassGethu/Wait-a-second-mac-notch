@@ -10,6 +10,7 @@ final class AgentActivity {
     private let codexTurns = CodexTurns()
     private var scanTask: Task<Void, Never>?
     private var token: NSObjectProtocol?
+    var attention: (String) -> Void = { _ in }
     var finished: (String) -> Void = { _ in }
     private var requested = false
     static let event = Notification.Name("com.waitasecond.island.agent-turn")
@@ -35,6 +36,16 @@ final class AgentActivity {
         let previousCount = runs.count
         defer { if runs.count != previousCount { NSLog("[island] Active agent sessions: %ld", runs.count) } }
         let key = name + "|" + id
+        if action == "input" {
+            attention(name)
+            guard Bundle.main.bundleIdentifier != nil else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "\(name) needs your input"
+            content.body = "Return to the session to respond."
+            content.sound = .default
+            UNUserNotificationCenter.current().add(.init(identifier: "input-" + key, content: content, trigger: nil))
+            return
+        }
         if action == "start" {
             if runs[key] == nil { runs[key] = Run(name: name, started: date) }
             if !requested, Bundle.main.bundleIdentifier != nil {
@@ -54,7 +65,7 @@ final class AgentActivity {
 
     /// Hooks supply their session ID via stdin. The command also accepts an explicit run ID for other agents.
     static func post(_ args: [String]) -> Bool {
-        guard args.count >= 2, ["start","stop","cancel"].contains(args[1]) else { return false }
+        guard args.count >= 2, ["start","stop","cancel","input"].contains(args[1]) else { return false }
         let id: String
         if args.count > 2 { id = args[2] }
         else {

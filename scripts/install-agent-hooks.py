@@ -17,12 +17,17 @@ for name, path in [
     original = path.read_text() if path.exists() else "{}"
     config = json.loads(original)
     hooks = config.setdefault("hooks", {})
-    events = {"UserPromptSubmit": "start", "Stop": "stop", "SessionEnd": "cancel"}
+    events = {"UserPromptSubmit": "start", "Stop": "stop", "SessionEnd": "cancel", "PermissionRequest": "input", "PreToolUse": "input"}
     if name == "Claude":
+        events["Notification"] = "input"
         events["StopFailure"] = "cancel"
     changed = False
     for event, action in events.items():
         group = {"hooks": [{"type": "command", "command": shlex.join([str(binary), "--agent-event", name, action])}]}
+        if event == "PreToolUse":
+            group["matcher"] = "^AskUserQuestion$" if name == "Claude" else "^(request_user_input|request_user_input_async)$"
+        if event == "Notification":
+            group["matcher"] = "^(agent_needs_input|elicitation_dialog|elicitation_url_dialog)$"
         groups = hooks.setdefault(event, [])
         if group not in groups:
             groups.append(group)

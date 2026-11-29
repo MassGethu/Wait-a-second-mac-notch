@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             IslandPreview.prepare(model)
         } else {
             model.agent.finished = { [weak model] name in model?.flash(.agentDone(name), seconds: 4) }
+            model.agent.attention = { [weak model] name in model?.flash(.agentInput(name), seconds: 8) }
             model.agent.listen()
             model.clipboard.start()
             model.composeSession = { [weak self] in

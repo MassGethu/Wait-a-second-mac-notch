@@ -692,13 +692,17 @@ final class MediaKeyInterceptor {
 
     func start() {
         Self.current = self
-        if !install() { requestAccess() }
+        monitorAuthorization()
     }
 
     var isInstalled: Bool { Self.tap.map { CFMachPortIsValid($0) && CGEvent.tapIsEnabled(tap: $0) } ?? false }
 
     func requestAccess() {
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        monitorAuthorization()
+    }
+
+    private func monitorAuthorization() {
         guard !install(), retry == nil else { return }
         // System Settings may remain in front after permission is granted.
         retry = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
@@ -717,8 +721,8 @@ final class MediaKeyInterceptor {
             CGEvent.tapEnable(tap: tap, enable: true)
             return isInstalled
         }
-        // WindowServer enforces permissions for the actual event mask. AX status alone
-        // doesn't tell us whether it will grant access to the system-defined events.
+        // Preflight silently so launching the island never opens a media-key consent prompt.
+        guard AXIsProcessTrusted() else { return false }
         let mask = CGEventMask(1 << 14) | CGEventMask(1 << CGEventType.keyDown.rawValue) | CGEventMask(1 << CGEventType.keyUp.rawValue)
         guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
                                           eventsOfInterest: mask, callback: mediaKeyCallback, userInfo: nil) else {

@@ -69,7 +69,7 @@ final class IslandModel {
     private(set) var hud: HUD?
 
     enum HUD: Equatable {
-        case agentDone(String), unavailable(String)
+        case agentDone(String), agentInput(String), unavailable(String)
         case volume(Float, muted: Bool), brightness(Float), charging(Int), onBattery(Int), lowBattery(Int), charged
     }
 
@@ -211,7 +211,7 @@ final class IslandModel {
     /// Keep one source of sizing for SwiftUI and the AppKit hit region, including notchless displays.
     var pillWidth: CGFloat {
         if hovered || dmCheckin != nil || noticeUntil != nil { return max(464, notchWidth + 236) }
-        if agent.latest != nil && !expanded && hud == nil { return max(140, notchWidth + (agent.active.count > 1 || nowPlaying?.playing == true ? 176 : 128)) }
+        if agent.latest != nil && scrolling(at: Date()) == nil && !expanded && hud == nil { return max(140, notchWidth + (agent.active.count > 1 || nowPlaying?.playing == true ? 176 : 128)) }
         if !expanded, hud == nil, visibleSession == nil, doomscroll?.since == nil, nowPlaying?.playing == true {
             return max(110, notchWidth + 90)
         }

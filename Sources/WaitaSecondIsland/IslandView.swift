@@ -50,7 +50,7 @@ struct IslandView: View {
                 .accessibilityLabel(model.hovered ? "Toggle island" : "Open island")
 
                 .overlay(alignment: .leading) {
-                    if model.hovered && model.dmCheckin == nil {
+                    if model.hovered && model.dmCheckin == nil && (model.tab != .home || model.menuOpen) {
                         Button { model.menuOpen.toggle() } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: model.menuOpen ? "xmark" : "line.3.horizontal")
@@ -161,13 +161,13 @@ struct IslandView: View {
             }
         } else if !model.hovered, let hud = model.hud {
             hudLeft(hud)
+        } else if let scroll = model.scrolling(at: now) {
+            label(scroll.count(scroll.videos))
         } else if let run = model.agent.latest {
             HStack(spacing: 3) {
                 AgentGlyph(name: run.name)
                 if model.agent.active.count > 1 { label("×\(model.agent.active.count)") }
             }
-        } else if let scroll = model.scrolling(at: now) {
-            label(scroll.count(scroll.videos))
         } else if let s = model.visibleSession {
             HStack(spacing: 6) {
                 Circle().fill(s.mode == .strict ? strictOrange : purple).frame(width: 7, height: 7)
@@ -192,6 +192,8 @@ struct IslandView: View {
             label(i.resetting ? "Resetting…" : "In Chrome").opacity(0.7)
         } else if !model.hovered, let hud = model.hud {
             hudRight(hud)
+        } else if let scroll = model.scrolling(at: now) {
+            label(Clock.elapsed(ms: scroll.stretchMs(at: now.epochMs)))
         } else if let run = model.agent.latest {
             HStack(spacing: 6) {
                 if let track = model.nowPlaying, track.playing {
@@ -199,8 +201,6 @@ struct IslandView: View {
                 }
                 label(Clock.elapsed(ms: Int64(max(0, now.timeIntervalSince(run.started)) * 1000)))
             }
-        } else if let scroll = model.scrolling(at: now) {
-            label(Clock.elapsed(ms: scroll.stretchMs(at: now.epochMs)))
         } else if let s = model.visibleSession {
             label(Clock.countdown(ms: s.remainingMs(at: now)))
         } else if let np = model.nowPlaying, np.playing {
