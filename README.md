@@ -162,3 +162,11 @@ Use **Focus → New session** to choose a goal, minutes and Light or Strict mode
 Run `python3 scripts/install-agent-hooks.py` after building to register Codex and Claude Code turn events. Review the new hooks in Codex if prompted. Keep the island running and allow notifications for completion banners. Other CLI agents can run a single job through `scripts/island-run <agent> [arguments...]`; the timer covers that command's lifetime.
 
 The idle island fits the camera cutout. During a turn the left wing displays the agent and the right wing shows elapsed time. Volume and brightness produce an island HUD only when the island consumes the key. Use **Enable Media Key HUD…** in its menu to grant Accessibility access. While interception is active, unsupported audio or display routes show Unavailable in the island.
+
+### Study_Tracker must-do radar
+
+Open the island menu, choose **Study → Connect**, and sign in with the address and credentials of your Study_Tracker installation. The website needs the matching server changes in this phase. Use its HTTPS origin, or a loopback HTTP address for local development. The island uses the tracker session cookie and saves the address for subsequent launches.
+
+The idle wings show today's pending must-dos. Open Study to complete or reopen an item, select its title to edit or reschedule, or use **Add task**. The arrow opens the item in the website calendar. Dates follow the website’s Asia/Kolkata calendar.
+
+The authenticated checklist endpoint reads and updates the existing PostgreSQL account document. Each write checks its version. The island refreshes every 20 seconds, and a visible website checks every 15 seconds and on window focus. Unsaved browser work retains the website’s existing conflict workflow. A connection error leaves the last successful view in memory. Changes require an available server.
