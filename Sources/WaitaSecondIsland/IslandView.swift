@@ -181,7 +181,8 @@ struct IslandView: View {
         } else if let np = model.nowPlaying, np.playing {
             mediaLeft(np)
         } else {
-            label("Wait a Second").opacity(0.8)
+            if let task = model.study.pending.first { label(task.text).lineLimit(1) }
+            else { label("Wait a Second").opacity(0.8) }
         }
     }
 
@@ -205,6 +206,8 @@ struct IslandView: View {
             label(Clock.countdown(ms: s.remainingMs(at: now)))
         } else if let np = model.nowPlaying, np.playing {
             mediaRight()
+        } else if !model.study.pending.isEmpty {
+            label("\(model.study.pending.count) must-do")
         } else {
             HStack(spacing: 5) {
                 Circle().fill(model.connected ? mint : Color.gray).frame(width: 6, height: 6)
@@ -269,6 +272,8 @@ struct IslandView: View {
             mediaEmptyRow()
         case .utilities:
             utilityRow()
+        case .study:
+            StudyPanel(store: model.study)
         case .clipboard:
             ClipboardView(history: model.clipboard)
         case .shelf:

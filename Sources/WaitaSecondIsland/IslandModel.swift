@@ -6,6 +6,7 @@ import Observation
 /// What the island shows. Filled by snapshots from the Chrome extension (or by `--demo`).
 @MainActor @Observable
 final class IslandModel {
+    let study = StudyTracker()
     var session: FocusSnapshot?
     private(set) var localTimer: FocusSnapshot?
     private var timerExpiry: Task<Void, Never>?
@@ -74,7 +75,7 @@ final class IslandModel {
     }
 
     /// The hover panel's pages.
-    enum Tab: String, CaseIterable, Hashable { case focus = "Focus", home = "Home", shelf = "Shelf", clipboard = "Clips", controls = "Controls" }
+    enum Tab: String, CaseIterable, Hashable { case focus = "Focus", home = "Home", study = "Study", shelf = "Shelf", clipboard = "Clips", controls = "Controls" }
     var tab: Tab = .home { didSet { menuOpen = false } }
     var menuOpen = false
     let clipboard = IslandClipboard()
@@ -101,6 +102,7 @@ final class IslandModel {
     /// Hover opens on what matters now: Focus while a session or scroll runs, else Media when something plays.
     func beginHover() {
         if visibleSession != nil || scrolling(at: Date()) != nil { tab = .focus }
+        else if agent.latest == nil, hud == nil, nowPlaying?.playing != true, dmCheckin == nil, !study.pending.isEmpty { tab = .study }
         hovered = true
     }
 
@@ -127,9 +129,10 @@ final class IslandModel {
     /// One row below the notch. The view draws them in this order; the panel's hover area adds up their heights.
     enum Row: Hashable {
         case checkin, notice, today, controls, tracking, next
-        case agents, navigation, media, mediaEmpty, utilities, shelf, clipboard, sliders, toggles
+        case study, agents, navigation, media, mediaEmpty, utilities, shelf, clipboard, sliders, toggles
         var height: CGFloat {
             switch self {
+            case .study: 190
             case .agents: 30
             case .navigation: 106
             case .utilities: 53
@@ -169,6 +172,7 @@ final class IslandModel {
         if menuOpen { return [.navigation] }
         var rows: [Row] = []
         switch tab {
+        case .study: rows.append(.study)
         case .focus:
             if connected, today != nil { rows.append(.today) }
             rows.append(.controls)
@@ -205,7 +209,7 @@ final class IslandModel {
 
     /// Something to show beside the notch. With nothing, the pill is just the notch (invisible on the bezel).
     var hasContent: Bool {
-        agent.latest != nil || doomscroll?.since != nil || visibleSession != nil || dmCheckin != nil || hud != nil || nowPlaying?.playing == true
+        !study.pending.isEmpty || agent.latest != nil || doomscroll?.since != nil || visibleSession != nil || dmCheckin != nil || hud != nil || nowPlaying?.playing == true
     }
 
     /// Keep one source of sizing for SwiftUI and the AppKit hit region, including notchless displays.

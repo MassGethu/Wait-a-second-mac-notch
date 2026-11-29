@@ -66,6 +66,7 @@ extension IslandModel.HUD {
 extension IslandModel.Tab {
     var symbol: String {
         switch self {
+        case .study: "checklist"
         case .focus: "hourglass"
         case .home: "house"
         case .shelf: "tray"
