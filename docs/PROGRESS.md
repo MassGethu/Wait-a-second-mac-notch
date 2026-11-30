@@ -7,5 +7,14 @@
 - Confirmed Xcode and Swift 6.4.2 on macOS 27.2.1. The package targets macOS 14 or newer.
 - Built native app and test executables. All 46 Swift tests passed across two independent verification runs. The first run used a temporary module cache. The local socket test needed a separate run with local socket access because the outer workspace sandbox returned `EPERM` at `bind`.
 - Study_Tracker production build succeeded. Its default test suite passed 30 and skipped the database test. The database test passed separately against an isolated PostgreSQL 16 cluster using temporary accounts.
-- The existing extension source was readable outside the writable roots. Its production build, typecheck, all 40 automated tests and scripted checks passed in a disposable copy. These include worker execution with simulated Chrome APIs.
-- The attachment directory held only the written brief. Live app interactions, hardware routes, account sync, and browser behavior remain to be verified.
+- The existing extension source was readable outside the writable roots. Its production build, typecheck, all 40 automated tests and scripted checks passed in a disposable copy. The packaged Manifest V3 worker and popup loaded in a temporary Chromium profile.
+- The attachment directory held only the written brief. Live app interactions, hardware routes, account sync, and website-specific browser behavior remain to be verified.
+
+## Milestone 1 · Island core
+
+- Centralized presentation selection and hit geometry. Explicit open supports keyboard focus and Escape. Added display selection, reduced motion, fullscreen visibility, and the Study glance on Home.
+- Independent QA built the app and passed the targeted 16-test run, which included the existing Study flow, notch geometry, and concurrent File Shelf tests. Live keyboard focus and fullscreen Space behavior remain open.
+
+## Milestone 2 · File Shelf
+
+- Added durable pins, file details, open and reveal, and clear actions. Independent QA passed all three targeted tests and round-tripped a native item provider's file URL. Live Finder drag and thumbnail display remain open.
