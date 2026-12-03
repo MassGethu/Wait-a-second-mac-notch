@@ -46,6 +46,46 @@ import Testing
 }
 
 @MainActor
+@Test func homeFitsStudyBesidePlaybackAndKeepsLyricsReachable() {
+    let model = IslandModel()
+    IslandPreview.prepare(model)
+    let now = Date()
+    let view = IslandView(model: model)
+    #expect(view.showsCompactLyrics(at: now))
+    model.hovered = true
+    #expect(model.homeShowsStudyColumn(at: now))
+    #expect(model.homeHasDetailedLayout(at: now))
+    #expect(model.pillWidth(at: now) == 920)
+    #expect(model.pillOffset(at: now) == 78)
+    #expect(model.surfaceHeight(at: now) == model.pillHeight + 226)
+    #expect(!view.showsCompactLyrics(at: now))
+
+    model.musicLyrics.isVisible = true
+    let expandedRows = model.rows(at: now)
+    #expect(Array(expandedRows.prefix(3)) == [.media, .utilities, .lyrics])
+    #expect(model.visibleRowsHeight(at: now) >= expandedRows.prefix(3).reduce(0) { $0 + model.height(for: $1, at: now) })
+    let expandedHeight = model.surfaceHeight(at: now)
+    model.maximumPillWidth = 330
+    #expect(!model.homeShowsStudyColumn(at: now))
+    #expect(!model.homeHasDetailedLayout(at: now))
+    #expect(model.rows(at: now) == expandedRows)
+    #expect(model.surfaceHeight(at: now) <= expandedHeight)
+    #expect(model.pillOffset(at: now) == 0)
+
+    model.hovered = false
+    model.maximumPillWidth = model.notchWidth + 50
+    #expect(!view.showsCompactLyrics(at: now))
+}
+
+@MainActor
+@Test func reopeningIslandDoesNotReopenShelfFromPreviousVisit() {
+    let model = IslandModel()
+    model.tab = .shelf
+    model.beginHover()
+    #expect(model.tab == .home)
+}
+
+@MainActor
 @Test func idleIslandFitsCameraAndOfflineTimerEndsCleanly() {
     let model = IslandModel()
     model.notchWidth = 185
@@ -72,4 +112,44 @@ import Testing
     #expect(completions == ["Claude"])
     state.receive(name: "Codex", id: "first", action: "cancel")
     #expect(state.latest == nil)
+}
+
+@MainActor
+@Test func presentationRestoresActivityAndKeepsInteractivePanelOpenDuringHUD() {
+    let model = IslandModel()
+    let now = Date()
+    #expect(model.presentation(at: now) == .idle)
+
+    model.startLocalTimer(topic: "Read", minutes: 10)
+    #expect(model.presentation(at: now) == .compact)
+    model.flash(.volume(0.52, muted: false))
+    #expect(model.presentation(at: now) == .transient(.hud(.volume(0.52, muted: false))))
+    model.hovered = true
+    model.tab = .clipboard
+    #expect(model.presentation(at: now) == .special(.clipboard))
+    #expect(model.rows(at: now) == [.clipboard])
+    model.tab = .shelf
+    #expect(model.presentation(at: now) == .panel(.shelf))
+
+    model.compactOnly = true
+    #expect(model.presentation(at: now) == .compact)
+    #expect(!model.allowsInterruptions)
+    #expect(model.rows(at: now).isEmpty)
+    #expect(model.presentedHUD(at: now) == nil)
+    #expect(model.visibleSession?.topic == "Read")
+    model.endLocalTimer()
+}
+
+@MainActor
+@Test func expandedIslandRespectsAvailableDisplayBounds() {
+    let model = IslandModel()
+    model.notchWidth = 185
+    model.maximumPillWidth = 310
+    model.maximumPillHeight = 130
+    model.hovered = true
+    model.tab = .study
+    let now = Date()
+    #expect(model.pillWidth(at: now) == 310)
+    #expect(model.rowsHeight(at: now) > model.visibleRowsHeight(at: now))
+    #expect(model.surfaceHeight(at: now) == 130)
 }

@@ -60,3 +60,18 @@ import Testing
     #expect(!model.focusRequestPending)
     #expect(model.focusRequestMessage != nil)
 }
+
+@MainActor
+@Test func focusPanelUsesShallowRowsOnWideAndNarrowDisplays() {
+    let model = IslandModel()
+    model.hovered = true
+    model.tab = .focus
+    let now = Date()
+    #expect(model.rows(at: now) == [.focus])
+    #expect(model.pillWidth(at: now) == 760)
+    #expect(model.visibleRowsHeight(at: now) == 190)
+    model.maximumPillWidth = 330
+    #expect(model.pillWidth(at: now) == 330)
+    #expect(model.pillOffset(at: now) == 0)
+    #expect(model.visibleRowsHeight(at: now) == 226)
+}

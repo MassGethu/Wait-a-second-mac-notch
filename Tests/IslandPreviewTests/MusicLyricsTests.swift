@@ -21,6 +21,24 @@ import Testing
     #expect(throws: (any Error).self) { try MusicLyrics.readFile(file) }
 }
 
+@MainActor @Test func lyricDisclosurePreservesPlaybackAndFitsCoreRows() throws {
+    let model = IslandModel()
+    IslandPreview.prepare(model)
+    let track = try #require(model.nowPlaying)
+    let now = Date()
+    model.beginHover()
+    #expect(model.rows(at: now) == [.media, .utilities])
+
+    model.musicLyrics.isVisible = true
+    #expect(model.rows(at: now) == [.media, .utilities, .lyrics])
+    #expect(model.surfaceHeight(at: now) <= model.maximumPillHeight)
+    #expect(model.nowPlaying == track)
+
+    model.musicLyrics.isVisible = false
+    #expect(model.rows(at: now) == [.media, .utilities])
+    #expect(model.nowPlaying == track)
+}
+
 @MainActor @Test func lyricTrackIdentitySeparatesSourcesAndSystemAlbums() throws {
     let model = IslandModel()
     IslandPreview.prepare(model)

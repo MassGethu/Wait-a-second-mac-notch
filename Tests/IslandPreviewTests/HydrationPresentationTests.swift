@@ -15,6 +15,25 @@ import Testing
     #expect(screen.contains(notice))
 }
 
+@MainActor @Test func hydrationAllowsFocusAndOpenPanelButDefersInFullscreen() {
+    let model = IslandModel()
+    #expect(model.canShowHydration)
+    model.hovered = true
+    model.keyboardOpen = true
+    #expect(model.canShowHydration)
+    model.startLocalTimer(topic: "Practice", minutes: 25)
+    #expect(model.canShowHydration)
+    model.endLocalTimer()
+    model.compactOnly = true
+    #expect(!model.canShowHydration)
+    model.compactOnly = false
+    model.presentationSuppressed = true
+    #expect(!model.canShowHydration)
+    model.presentationSuppressed = false
+    model.flash(.brightness(0.5))
+    #expect(model.canShowHydration)
+}
+
 @MainActor @Test func hydrationMigratesOldDisabledScheduleAndKeepsItsHistory() throws {
     let suite = "island.hydration.test.\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: suite))
