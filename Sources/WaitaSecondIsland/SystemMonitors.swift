@@ -1,9 +1,6 @@
 import AppKit
-import AudioToolbox
-import CoreAudio
 import CoreWLAN
 import IOKit.ps
-import IOKit.pwr_mgt
 
 // The notch's "system" side, in the spirit of Sapphire / NotchNook / Boring Notch:
 // now playing with controls, a volume + brightness HUD, battery and charging alerts, and quick toggles.
@@ -289,106 +286,6 @@ enum MediaRemote {
     }
 }
 
-// MARK: - Volume (CoreAudio, public API)
-
-@MainActor
-final class AudioController {
-    /// (volume 0…1, muted)
-    var onChange: (Float, Bool) -> Void = { _, _ in }
-    private(set) var volume: Float = 0
-    private(set) var muted = false
-    private var device = AudioDeviceID(0)
-    private var volumeListeners: [(AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
-
-    func start() {
-        device = Self.defaultDevice()
-        (volume, muted) = read()
-        listen(to: device)
-        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-                                                 mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, DispatchQueue.main) { [weak self] _, _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                let next = Self.defaultDevice()
-                guard self.device != next else { return }
-                for (address, block) in self.volumeListeners {
-                    var address = address
-                    AudioObjectRemovePropertyListenerBlock(self.device, &address, .main, block)
-                }
-                self.volumeListeners.removeAll()
-                self.device = next
-                self.listen(to: self.device)
-                self.changed()
-            }
-        }
-    }
-
-    private static func defaultDevice() -> AudioDeviceID {
-        var id = AudioDeviceID(0)
-        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-                                                 mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &id)
-        return id
-    }
-
-    private static func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
-        AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioDevicePropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
-    }
-
-    private func read() -> (Float, Bool) {
-        var value = Float32(0)
-        var size = UInt32(MemoryLayout<Float32>.size)
-        var volumeAddress = Self.address(kAudioHardwareServiceDeviceProperty_VirtualMainVolume)
-        AudioObjectGetPropertyData(device, &volumeAddress, 0, nil, &size, &value)
-        var mute = UInt32(0)
-        size = UInt32(MemoryLayout<UInt32>.size)
-        var muteAddress = Self.address(kAudioDevicePropertyMute)
-        AudioObjectGetPropertyData(device, &muteAddress, 0, nil, &size, &mute)
-        return (value, mute != 0)
-    }
-
-    private func listen(to device: AudioDeviceID) {
-        guard device != kAudioObjectUnknown else { return }
-        for selector in [kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyMute] {
-            var address = Self.address(selector)
-            let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.changed() }
-            }
-            if AudioObjectAddPropertyListenerBlock(device, &address, .main, block) == noErr {
-                volumeListeners.append((address, block))
-            }
-        }
-    }
-
-    private func changed() {
-        let (v, m) = read()
-        guard abs(v - volume) > 0.001 || m != muted else { return }
-        volume = v
-        muted = m
-        onChange(v, m)
-    }
-
-    @discardableResult func setVolume(_ level: Float) -> Bool {
-        var value = Float32(min(max(level, 0), 1))
-        var address = Self.address(kAudioHardwareServiceDeviceProperty_VirtualMainVolume)
-        guard AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<Float32>.size), &value) == noErr else { return false }
-        if muted, value > 0 { _ = setMuted(false) }
-        changed()
-        return true
-    }
-
-    @discardableResult func toggleMute() -> Bool { setMuted(!muted) }
-
-    private func setMuted(_ on: Bool) -> Bool {
-        var value = UInt32(on ? 1 : 0)
-        var address = Self.address(kAudioDevicePropertyMute)
-        guard AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value) == noErr else { return false }
-        changed()
-        return true
-    }
-}
-
 // MARK: - Brightness (private DisplayServices; built-in display)
 
 @MainActor
@@ -397,32 +294,35 @@ final class BrightnessController {
     private typealias GetFn = @convention(c) (UInt32, UnsafeMutablePointer<Float>) -> Int32
     private typealias SetFn = @convention(c) (UInt32, Float) -> Int32
 
-    var onChange: (Float) -> Void = { _ in }
+    var onChange: (Float?, Bool) -> Void = { _, _ in }
     private(set) var level: Float?
     private var timer: Timer?
-    private let display = BrightnessController.builtinDisplay()
+    private var display: CGDirectDisplayID? { Self.builtinDisplay() }
     /// Our own slider moves it too: don't flash the HUD for those.
-    private var quietUntil = Date.distantPast
+    private var quietUntil: ContinuousClock.Instant?
 
-    private static func builtinDisplay() -> CGDirectDisplayID {
+    private static func builtinDisplay() -> CGDirectDisplayID? {
         var ids = [CGDirectDisplayID](repeating: 0, count: 8)
         var count: UInt32 = 0
-        CGGetOnlineDisplayList(8, &ids, &count)
-        return ids.prefix(Int(count)).first { CGDisplayIsBuiltin($0) != 0 } ?? CGMainDisplayID()
+        guard CGGetOnlineDisplayList(8, &ids, &count) == .success else { return nil }
+        return ids.prefix(Int(count)).first { CGDisplayIsBuiltin($0) != 0 && CGDisplayIsActive($0) != 0 }
     }
 
     func read() -> Float? {
-        guard let h = Self.handle, let symbol = dlsym(h, "DisplayServicesGetBrightness") else { return nil }
+        guard let display, let h = Self.handle, let symbol = dlsym(h, "DisplayServicesGetBrightness") else { return nil }
         var value: Float = 0
-        return unsafeBitCast(symbol, to: GetFn.self)(display, &value) == 0 ? value : nil
+        guard unsafeBitCast(symbol, to: GetFn.self)(display, &value) == 0, value.isFinite else { return nil }
+        return min(1, max(0, value))
     }
 
     @discardableResult func set(_ value: Float) -> Bool {
-        guard let h = Self.handle, let symbol = dlsym(h, "DisplayServicesSetBrightness") else { return false }
+        guard value.isFinite, let display, let h = Self.handle,
+              let symbol = dlsym(h, "DisplayServicesSetBrightness") else { return false }
         let v = min(max(value, 0), 1)
         guard unsafeBitCast(symbol, to: SetFn.self)(display, v) == 0 else { return false }
         level = v
-        quietUntil = Date().addingTimeInterval(0.6)
+        quietUntil = .now.advanced(by: .milliseconds(600))
+        onChange(v, false)
         return true
     }
 
@@ -430,17 +330,24 @@ final class BrightnessController {
     /// non-intercepted changes periodically, allowing macOS to coalesce wakeups.
     func start() {
         level = read()
-        guard level != nil else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, let value = self.read() else { return }
-                if let old = self.level, abs(value - old) > 0.004 {
-                    self.level = value
-                    if Date() > self.quietUntil { self.onChange(value) }
-                }
+                guard let self else { return }
+                let previous = self.level
+                let value = self.read()
+                if let value, let previous, abs(value - previous) <= 0.004 { return }
+                guard value != previous else { return }
+                self.level = value
+                let isSettling = self.quietUntil.map { ContinuousClock.now < $0 } ?? false
+                self.onChange(value, previous != nil && value != nil && !isSettling)
             }
         }
         timer?.tolerance = 0.2
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
     }
 }
 
@@ -516,22 +423,6 @@ final class BatteryMonitor {
 
 @MainActor
 final class SystemToggles {
-    private var assertion: IOPMAssertionID = 0
-    private(set) var keepAwake = false
-
-    /// Keeps the display awake (like `caffeinate -d`) until switched off or the app quits.
-    @discardableResult func toggleKeepAwake() -> Bool {
-        if keepAwake {
-            IOPMAssertionRelease(assertion)
-            keepAwake = false
-        } else {
-            keepAwake = IOPMAssertionCreateWithName("PreventUserIdleDisplaySleep" as CFString,
-                                                    IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                                                    "Wait a Second: keep awake" as CFString, &assertion) == kIOReturnSuccess
-        }
-        return keepAwake
-    }
-
     var wifiOn: Bool { CWWiFiClient.shared().interface()?.powerOn() ?? false }
 
     @discardableResult func toggleWiFi() -> Bool {
@@ -587,6 +478,7 @@ struct SystemActions {
     var toggleMute: () -> Void = {}
     var setBrightness: (Float) -> Void = { _ in }
     var toggleKeepAwake: () -> Void = {}
+    var startKeepAwake: (KeepAwakeDuration) -> Void = { _ in }
     var toggleWiFi: () -> Void = {}
     var toggleDarkMode: () -> Void = {}
     var lock: () -> Void = {}
@@ -602,39 +494,50 @@ final class SystemServices {
     let brightness = BrightnessController()
     let battery = BatteryMonitor()
     let toggles = SystemToggles()
+    let keepAwake = KeepAwakeController()
     let keys = MediaKeyInterceptor()
+    private var changingAudio = false
+
+    /// The controller refreshes synchronously after our writes. Its later notification sees the same state.
+    private func changeAudio(_ change: (AudioController) -> Bool) -> Bool {
+        changingAudio = true
+        defer { changingAudio = false }
+        return change(audio)
+    }
 
     func start(model: IslandModel) {
         let step: Float = 1.0 / 16   // the same steps as the macOS keys
         keys.onKey = { [weak self, weak model] key in
-            guard let self, let model else { return false }
+            guard let self, let model, model.canShowSystemLevel(at: .now) else { return false }
             switch key {
             case .volumeUp, .volumeDown:
-                let next = min(max(((self.audio.volume / step).rounded() + (key == .volumeUp ? 1 : -1)) * step, 0), 1)
-                guard self.audio.setVolume(next) else { return false }
-                model.flash(.volume(self.audio.volume, muted: self.audio.muted))
+                guard let current = self.audio.state.level else { return false }
+                let next = min(max(((current / step).rounded() + (key == .volumeUp ? 1 : -1)) * step, 0), 1)
+                guard self.changeAudio({ $0.setVolume(next) }) else { return false }
+                if let level = self.audio.state.level { model.flash(.volume(level, muted: self.audio.muted)) }
             case .mute:
-                guard self.audio.toggleMute() else { return false }
-                model.flash(.volume(self.audio.volume, muted: self.audio.muted))
+                guard let level = self.audio.state.level, self.changeAudio({ $0.toggleMute() }) else { return false }
+                model.flash(.volume(level, muted: self.audio.muted))
             case .brightnessUp, .brightnessDown:
-                guard let current = self.brightness.level else { return false }
+                guard let current = self.brightness.read() else { return false }
                 let next = min(max(((current / step).rounded() + (key == .brightnessUp ? 1 : -1)) * step, 0), 1)
                 guard self.brightness.set(next) else { return false }
-                model.brightness = next
                 model.flash(.brightness(next))
             }
             return true
         }
         nowPlaying.onChange = { [weak model] np in model?.nowPlaying = np }
         nowPlaying.onArtwork = { [weak model] image in model?.artwork = image }
-        audio.onChange = { [weak model] volume, muted in
-            model?.volume = volume
-            model?.muted = muted
-
+        audio.onChange = { [weak self, weak model] output in
+            model?.updateAudioOutput(output, showsFeedback: self?.changingAudio == false)
         }
-        brightness.onChange = { [weak model] level in
-            model?.brightness = level
-
+        keepAwake.onChange = { [weak model, weak self] state in
+            model?.keepAwakeState = state
+            model?.keepAwakeBusy = self?.keepAwake.busy ?? false
+            model?.keepAwakeError = self?.keepAwake.errorMessage
+        }
+        brightness.onChange = { [weak model] level, showsFeedback in
+            model?.updateBrightness(level, showsFeedback: showsFeedback)
         }
         battery.onChange = { [weak model] state, previous in
             model?.battery = state
@@ -652,16 +555,15 @@ final class SystemServices {
 
         model.actions = SystemActions(
             media: { [weak self] command in self?.nowPlaying.send(command) },
-            setVolume: { [weak self] level in _ = self?.audio.setVolume(level) },
-            toggleMute: { [weak self] in self?.audio.toggleMute() },
-            setBrightness: { [weak self, weak model] level in
-                guard let self, self.brightness.set(level) else { return }
-                model?.brightness = self.brightness.level
-            },
-            toggleKeepAwake: { [weak self, weak model] in
+            setVolume: { [weak self] level in _ = self?.changeAudio { $0.setVolume(level) } },
+            toggleMute: { [weak self] in _ = self?.changeAudio { $0.toggleMute() } },
+            setBrightness: { [weak self] level in _ = self?.brightness.set(level) },
+            toggleKeepAwake: { [weak self] in
                 guard let self else { return }
-                model?.keepAwake = self.toggles.toggleKeepAwake()
+                if self.keepAwake.state.isOn { self.keepAwake.stop() }
+                else { self.keepAwake.start(seconds: KeepAwakeDuration.thirtyMinutes.seconds) }
             },
+            startKeepAwake: { [weak self] duration in self?.keepAwake.start(seconds: duration.seconds) },
             toggleWiFi: { [weak self, weak model] in
                 guard let self else { return }
                 model?.wifiOn = self.toggles.toggleWiFi()
@@ -673,17 +575,24 @@ final class SystemServices {
             sleepDisplay: { [weak self] in self?.toggles.sleepDisplay() },
             screenshot: { [weak self] in self?.toggles.screenshot() })
 
+        keepAwake.monitor()
         nowPlaying.start()
         audio.start()
         keys.start()
         brightness.start()
         battery.start()
-        model.volume = audio.volume
-        model.muted = audio.muted
+        model.audioOutput = audio.state
         model.brightness = brightness.level
         model.battery = battery.state
         model.wifiOn = toggles.wifiOn
         model.darkMode = toggles.darkMode
+    }
+
+    func stop() {
+        keys.stop()
+        keepAwake.shutdown()
+        brightness.stop()
+        audio.stop()
     }
 }
 

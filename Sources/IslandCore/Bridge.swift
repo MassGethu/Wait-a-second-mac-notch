@@ -116,9 +116,11 @@ public enum IslandMessage: Equatable, Sendable {
     case requestMacActivity
     case combinedStats(CombinedStats?)
     case aiRequest(AiRequest)
+    case workspace(ChromeWorkspaceMessage)
 
     public static func decode(_ data: Data) -> IslandMessage? {
         if let s = IslandSnapshot.decode(data) { return .snapshot(s) }
+        if let workspace = ChromeWorkspaceMessage.decode(data) { return .workspace(workspace) }
         if let r = AiRequest.decode(data) { return .aiRequest(r) }
         if let s = IslandStats.decode(data) { return .stats(s) }
         if let sync = try? JSONDecoder().decode(SyncBridgeEnvelope.self, from: data), sync.v == Bridge.protocolVersion {
