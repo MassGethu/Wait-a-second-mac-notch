@@ -52,3 +52,39 @@ import Testing
     #expect(StudyReminders.schedule([item], lead: 15, rules: rules, now: snooze).count == 1)
     #expect(StudyReminders.schedule([], lead: 15, rules: rules, now: now).isEmpty)
 }
+
+@MainActor @Test func studyWebsiteRoutesStayOnConfiguredOriginAndPreserveSelectedDay() throws {
+    let route = StudyWebsite.calendarRoute(day: "2026-12-03", taskID: "temporary & task")
+    let url = try #require(StudyWebsite.url(origin: "https://tracker.example", route: route))
+    let parts = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
+    #expect(parts.path == "/calendar")
+    #expect(parts.queryItems?.first?.value == "2026-12-03")
+    #expect(parts.queryItems?.last?.value == "temporary & task")
+    #expect(StudyWebsite.url(origin: "https://tracker.example", route: "https://other.example/calendar") == nil)
+    #expect(StudyWebsite.url(origin: "https://tracker.example", route: "https://tracker.example:444/calendar") == nil)
+    #expect(StudyWebsite.url(origin: "https://tracker.example", route: "https://user@tracker.example/calendar") == nil)
+    #expect(StudyWebsite.url(origin: "http://localhost:3000", route: "/") != nil)
+}
+
+@Test func legacyHackathonAddPreservesUnknownStateAndRejectsConflictsOrCapabilityDenial() throws {
+    let snapshot: [String: Any] = ["accountId": "temporary-account", "version": 8, "state": [
+        "hackathons": [["id": "old", "name": "Original", "futureField": ["kept": true]]],
+        "weeklyChecklist": [["id": "task", "done": false]], "futureCollection": ["untouched": 42]
+    ]]
+    let fields = ["name": "Build", "url": "https://event.example", "registrationDeadline": "2026-12-03", "status": "Registration Pending"]
+    let payload = try #require(StudyLegacyHackathonAdd.payload(snapshot: snapshot, accountID: "temporary-account", expectedVersion: 8, id: "new", fields: fields))
+    #expect(payload["baseVersion"] as? Int == 8)
+    let state = try #require(payload["state"] as? [String: Any])
+    let original = try #require(snapshot["state"] as? [String: Any])
+    #expect(NSDictionary(dictionary: state["futureCollection"] as! [String: Any]).isEqual(to: original["futureCollection"] as! [String: Any]))
+    let rows = try #require(state["hackathons"] as? [[String: Any]])
+    #expect(rows.count == 2)
+    #expect(NSDictionary(dictionary: rows[0]).isEqual(to: (original["hackathons"] as! [[String: Any]])[0]))
+    #expect(rows[1]["registrationDeadline"] as? String == "2026-12-03")
+    #expect(StudyLegacyHackathonAdd.payload(snapshot: snapshot, accountID: "changed-account", expectedVersion: 8, id: "new", fields: fields) == nil)
+    #expect(StudyLegacyHackathonAdd.payload(snapshot: snapshot, accountID: "temporary-account", expectedVersion: 7, id: "new", fields: fields) == nil)
+    #expect(StudyLegacyHackathonAdd.payload(snapshot: snapshot, accountID: "temporary-account", expectedVersion: 8, id: "old", fields: fields) == nil)
+    var restricted = snapshot
+    restricted["capabilities"] = ["hackathons": false]
+    #expect(StudyLegacyHackathonAdd.payload(snapshot: restricted, accountID: "temporary-account", expectedVersion: 8, id: "new", fields: fields) == nil)
+}
