@@ -65,3 +65,11 @@
 - Recorded the AppKit drag source, preserving normal click handling and requiring movement past a drag threshold. It exports copy-only operations and retains references after success or cancellation.
 - Wired the native source into shelf tiles and the details icon. Recorded only the panel drag-stability changes; other panel interaction and drop-acceptance changes remain in the integration backlog.
 - Verification: the isolated proposed snapshot passed 80 tests (25 app and 55 core); the complete working tree passed 107 tests (52 app and 55 core). Both signed local bundles built and verified. Tests cover temporary file/folder URLs, unavailable originals, click handling and drag threshold. No running app was relaunched and no live Finder drag was performed.
+
+
+## 2026-12-03 — Study planning foundation commit batch
+
+- Recorded India-time agenda projection, week boundaries, deadline input models, and the existing nonisolated date helper dependency. Regression tests cover midnight, invalid dates/times, milestone separation and planning exclusions.
+- Recorded account-scoped notification reminder scheduling, snooze replacement and repeat-once rules, with deterministic scheduling regression coverage.
+- Recorded same-origin Chrome website routing and legacy hackathon payload construction. Tests use synthetic accounts and verify origin/port/credential rejection, version and capability denial, duplicate IDs, and preservation of unknown account state.
+- Verification: the isolated proposed snapshot passed 86 tests (31 app and 55 core); the complete working tree passed 107 tests (52 app and 55 core). Both signed local bundles built and verified. No authenticated endpoint, live notification permission/delivery, or browser navigation was exercised. API, lifecycle and UI wiring remain for a later batch.
