@@ -33,3 +33,11 @@
 - Recorded owner-only local archive persistence and the native request coordinator. Close acknowledgments follow successful durable storage; unreadable archives are preserved, mismatched replies are ignored, and recovery snapshots require opt-in and remain bounded.
 - Existing regression tests use temporary archives and synthetic browser messages to verify permissions, close ordering, corrupt-archive preservation, snapshot retention, and unsafe URL rejection. The isolated proposed snapshot passed 64 tests (11 app and 53 core), and the complete working tree passed 107 tests (52 app and 55 core). Both signed local bundles built and verified.
 - Chrome transport routing, app lifecycle wiring, and workspace views remain for a later integration batch. No live Chrome tabs, account data, or permissions were changed during this verification.
+
+
+## 2026-12-03 — Lyrics services and views commit batch
+
+- Recorded stable source-aware track keys, separating system metadata identity from player identifiers, with the existing identity regression test.
+- Recorded bounded ephemeral LRCLIB lookup and recording selection, including artist, album, duration, and timed-lyrics matching tests.
+- Recorded the bounded per-track lyric cache, local UTF-8/UTF-16 import, Music-library reply handling, and expanded/compact presentation views. Import-size/encoding and Music reply regressions are committed; the app-model disclosure test remains with its uncommitted integration.
+- Verification: the isolated proposed snapshot passed 68 tests (15 app and 53 core); the complete working tree passed 107 tests (52 app and 55 core). Both signed local bundles built and verified. No live library content, external lyrics requests, app permissions, or playback state were accessed by these tests. Visible app wiring remains for a later batch.
