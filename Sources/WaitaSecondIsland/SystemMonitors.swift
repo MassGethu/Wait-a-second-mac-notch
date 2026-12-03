@@ -606,12 +606,6 @@ final class SystemServices {
 
     func start(model: IslandModel) {
         let step: Float = 1.0 / 16   // the same steps as the macOS keys
-        keys.unavailable = { [weak model] key in
-            switch key {
-            case .volumeDown, .volumeUp, .mute: model?.flash(.unavailable("Volume"))
-            case .brightnessDown, .brightnessUp: model?.flash(.unavailable("Brightness"))
-            }
-        }
         keys.onKey = { [weak self, weak model] key in
             guard let self, let model else { return false }
             switch key {
@@ -693,62 +687,89 @@ final class SystemServices {
     }
 }
 
-// MARK: - Media keys (replaces the macOS volume / brightness popups)
+// MARK: - Optional media key interception
 
-/// Owns plain media keys at the user-session tap. Modified system shortcuts retain their normal behavior.
+/// Applies supported plain media keys at the user-session tap after Accessibility authorization.
 @MainActor
 final class MediaKeyInterceptor {
     enum Key: Hashable { case volumeUp, volumeDown, mute, brightnessUp, brightnessDown }
+    enum Phase { case down(isRepeat: Bool, unmodified: Bool), up }
     var onKey: (Key) -> Bool = { _ in false }
-    var unavailable: (Key) -> Void = { _ in }
-    fileprivate var handledKeys: Set<Key> = []
-    nonisolated(unsafe) fileprivate static var current: MediaKeyInterceptor?
-    nonisolated(unsafe) fileprivate static var tap: CFMachPort?
-    private var retry: Timer?
+    private var handledKeys: Set<Key> = []
+    fileprivate static var current: MediaKeyInterceptor?
+    private var tap: CFMachPort?
+    private var source: CFRunLoopSource?
+    private var authorizationRetry: Task<Void, Never>?
 
     func start() {
         Self.current = self
-        monitorAuthorization()
+        _ = install()
     }
 
-    var isInstalled: Bool { Self.tap.map { CFMachPortIsValid($0) && CGEvent.tapIsEnabled(tap: $0) } ?? false }
+    func stop() {
+        authorizationRetry?.cancel()
+        authorizationRetry = nil
+        handledKeys.removeAll()
+        if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
+        if let tap { CFMachPortInvalidate(tap) }
+        source = nil
+        tap = nil
+        if Self.current === self { Self.current = nil }
+    }
+
+    var isInstalled: Bool { tap.map { CFMachPortIsValid($0) && CGEvent.tapIsEnabled(tap: $0) } ?? false }
 
     func requestAccess() {
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-        monitorAuthorization()
+        guard !install(), authorizationRetry == nil else { return }
+        // Check briefly while the user is responding to the permission prompt.
+        authorizationRetry = Task { [weak self] in
+            for _ in 0..<15 {
+                do { try await Task.sleep(for: .seconds(2)) }
+                catch { return }
+                guard let self, !Task.isCancelled else { return }
+                if self.install() { break }
+            }
+            self?.authorizationRetry = nil
+        }
     }
 
-    private func monitorAuthorization() {
-        guard !install(), retry == nil else { return }
-        // System Settings may remain in front after permission is granted.
-        retry = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                if let self, self.install() {
-                    self.retry?.invalidate()
-                    self.retry = nil
-                }
+    func consume(_ key: Key, phase: Phase) -> Bool {
+        switch phase {
+        case .up:
+            return handledKeys.remove(key) != nil
+        case .down(let isRepeat, let unmodified):
+            // Once a down or repeat reaches macOS, its release must reach macOS too.
+            guard unmodified, !isRepeat || handledKeys.contains(key), onKey(key) else {
+                handledKeys.remove(key)
+                return false
             }
+            handledKeys.insert(key)
+            return true
         }
-        retry?.tolerance = 1
+    }
+
+    fileprivate func tapDisabled(recover: Bool) {
+        handledKeys.removeAll()
+        if recover, let tap { CGEvent.tapEnable(tap: tap, enable: true) }
     }
 
     private func install() -> Bool {
-        if let tap = Self.tap, CFMachPortIsValid(tap) {
+        // Preflight silently so launching the island never opens a media-key consent prompt.
+        guard AXIsProcessTrusted() else { return false }
+        if let tap, CFMachPortIsValid(tap) {
             CGEvent.tapEnable(tap: tap, enable: true)
             return isInstalled
         }
-        // Preflight silently so launching the island never opens a media-key consent prompt.
-        guard AXIsProcessTrusted() else { return false }
         let mask = CGEventMask(1 << 14) | CGEventMask(1 << CGEventType.keyDown.rawValue) | CGEventMask(1 << CGEventType.keyUp.rawValue)
         guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
-                                          eventsOfInterest: mask, callback: mediaKeyCallback, userInfo: nil) else {
-            if retry == nil { NSLog("[island] Media-key tap denied: accessibility=%d inputMonitoring=%d", AXIsProcessTrusted(), CGPreflightListenEventAccess()) }
-            return false
-        }
-        Self.tap = tap
-        CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
+                                          eventsOfInterest: mask, callback: mediaKeyCallback, userInfo: nil),
+              let source = CFMachPortCreateRunLoopSource(nil, tap, 0) else { return false }
+        if let old = self.source { CFRunLoopRemoveSource(CFRunLoopGetMain(), old, .commonModes) }
+        self.tap = tap
+        self.source = source
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
-        NSLog("[island] Media-key tap enabled=%d accessibility=%d inputMonitoring=%d", isInstalled, AXIsProcessTrusted(), CGPreflightListenEventAccess())
         return isInstalled
     }
 }
@@ -758,13 +779,19 @@ final class MediaKeyInterceptor {
 private func mediaKeyCallback(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent,
                               refcon: UnsafeMutableRawPointer?) -> Unmanaged<CGEvent>? {
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-        if let tap = MediaKeyInterceptor.tap { CGEvent.tapEnable(tap: tap, enable: true) }
+        MainActor.assumeIsolated {
+            MediaKeyInterceptor.current?.tapDisabled(recover: type == .tapDisabledByTimeout)
+        }
         return Unmanaged.passUnretained(event)
     }
     var key: MediaKeyInterceptor.Key?
     var down = false
+    var isRepeat = false
     if type.rawValue == 14, let ns = NSEvent(cgEvent: event), ns.subtype.rawValue == 8 {
-        down = ((ns.data1 & 0xFF00) >> 8) == 0xA
+        let state = (ns.data1 & 0xFF00) >> 8
+        guard state == 0xA || state == 0xB else { return Unmanaged.passUnretained(event) }
+        down = state == 0xA
+        isRepeat = ns.data1 & 1 != 0
         switch (ns.data1 & 0xFFFF0000) >> 16 {
         case 0: key = .volumeUp
         case 1: key = .volumeDown
@@ -780,16 +807,12 @@ private func mediaKeyCallback(proxy: CGEventTapProxy, type: CGEventType, event: 
         default: break
         }
         down = type == .keyDown
+        isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
     }
     guard let key else { return Unmanaged.passUnretained(event) }
     let plainKey = event.flags.intersection([.maskShift, .maskControl, .maskAlternate, .maskCommand]).isEmpty
     let consumed = MainActor.assumeIsolated {
-        guard let interceptor = MediaKeyInterceptor.current else { return false }
-        if !down { return interceptor.handledKeys.remove(key) != nil }
-        guard plainKey else { return false }
-        if !interceptor.onKey(key) { interceptor.unavailable(key) }
-        interceptor.handledKeys.insert(key)
-        return true
+        MediaKeyInterceptor.current?.consume(key, phase: down ? .down(isRepeat: isRepeat, unmodified: plainKey) : .up) == true
     }
     return consumed ? nil : Unmanaged.passUnretained(event)
 }
