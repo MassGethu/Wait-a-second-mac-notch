@@ -41,3 +41,14 @@ import Testing
     #expect(AgendaItem.calendar.component(.day, from: try #require(entries.first).due) == 27)
     #expect(AgendaItem.calendar.component(.day, from: entries[2].due) == 30)
 }
+
+@MainActor @Test func snoozeReplacesOriginalAndSkipsElapsedReminders() {
+    let now = Date(timeIntervalSince1970: 2_000_000_000)
+    let item = AgendaItem(id: "test", title: "Revision", kind: "Revision", due: now.addingTimeInterval(3600), route: "/revision", taskID: nil)
+    #expect(StudyReminders.schedule([item], lead: 15, rules: [:], now: now).first?.0 == now.addingTimeInterval(2700))
+    let snooze = now.addingTimeInterval(900)
+    let rules = [item.id: StudyReminders.Rule(manual: snooze, repeatOnce: true)]
+    #expect(StudyReminders.schedule([item], lead: 15, rules: rules, now: now).map(\.0) == [snooze, snooze.addingTimeInterval(3600)])
+    #expect(StudyReminders.schedule([item], lead: 15, rules: rules, now: snooze).count == 1)
+    #expect(StudyReminders.schedule([], lead: 15, rules: rules, now: now).isEmpty)
+}
