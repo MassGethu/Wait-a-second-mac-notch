@@ -1,6 +1,18 @@
 import IslandCore
 import SwiftUI
 
+private struct IslandReduceMotionKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var islandReduceMotion: Bool {
+        get { self[IslandReduceMotionKey.self] }
+        set { self[IslandReduceMotionKey.self] = newValue }
+    }
+}
+
+
 /// The black pill wrapped around the camera notch.
 ///
 /// Resting: `[left wing] [notch gap] [right wing]`, the same height as the notch.
