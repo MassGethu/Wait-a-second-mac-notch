@@ -41,3 +41,11 @@
 - Recorded bounded ephemeral LRCLIB lookup and recording selection, including artist, album, duration, and timed-lyrics matching tests.
 - Recorded the bounded per-track lyric cache, local UTF-8/UTF-16 import, Music-library reply handling, and expanded/compact presentation views. Import-size/encoding and Music reply regressions are committed; the app-model disclosure test remains with its uncommitted integration.
 - Verification: the isolated proposed snapshot passed 68 tests (15 app and 53 core); the complete working tree passed 107 tests (52 app and 55 core). Both signed local bundles built and verified. No live library content, external lyrics requests, app permissions, or playback state were accessed by these tests. Visible app wiring remains for a later batch.
+
+
+## 2026-12-03 — Hydration service and overlay commit batch
+
+- Recorded shared notch geometry that fits asymmetric displays, preserves fractional notch centering, and supports horizontal hit-region offsets, with the existing geometry regression tests.
+- Recorded the hydration app service, preference migration, reminder menus, unavailable-session suspension, snooze, and seven-second prompt expiry. Migration/history retention and real timer-dismissal tests use isolated preference suites.
+- Recorded the independent click-through reminder overlay and compact reminder view, with a physical-notch centering regression test. App lifecycle wiring and model presentation-policy integration remain for a later batch.
+- Verification: the isolated proposed snapshot passed 73 tests (18 app and 55 core); the complete working tree passed 107 tests (52 app and 55 core). Both signed local bundles built and verified. No running app was relaunched; visible fullscreen behavior and display hardware were not exercised.

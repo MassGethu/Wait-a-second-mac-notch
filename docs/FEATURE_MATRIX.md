@@ -16,7 +16,7 @@ Baseline from the 30 November 2026 working tree, which includes ongoing Study ch
 | 9. Study_Tracker | Partial | Native checklist creation, editing, completion, and open-in-calendar use the real versioned account API. The working tree adds read-only planning data and Study reminders. Complete native dates, weekly actions and hackathon CRUD, and verify synchronization against a configured account. |
 | 10. Shorts and Reels | Partial | Existing extension content scripts and worker calculate viewer activity, use native messaging, and provide island counters and statistics. Instagram had a historic live check. Current real Chrome verification, including YouTube Shorts and background/sleep/reload edge cases, remains. |
 | 11. Chrome workspaces | Partial | Native payload validation, durable local storage and request coordination are committed and tested. Browser transport routing and workspace UI remain in the integration backlog; end-to-end browser support is not established by this batch. |
-| 12. Water reminders | Planned | No hydration scheduler or preference controls are present at baseline. |
+| 12. Water reminders | Partial | Deterministic scheduling, the persisted app service, preference migration, seven-second prompt expiry, and the click-through notch-centered overlay are committed and tested. App lifecycle and model presentation-policy wiring remain in the integration backlog. Visible hardware and fullscreen behavior remain unverified by this batch. |
 
 The Screenshot control opens the separate macOS Screenshot app. Additional app-wide settings, launch at login, and long-running performance checks remain planned.
 
@@ -34,3 +34,8 @@ The committed native foundation includes bounded workspace payload validation, o
 ## Lyrics service verification — 3 December 2026
 
 The committed lyrics foundation now includes source-aware track identity, bounded lyric-file imports, Music-library reply handling, LRCLIB recording matching, and expanded/compact lyric views. The isolated snapshot passed 68 tests and signed bundle verification; the complete working tree passed 107 tests and signed bundle verification. App-model disclosure and lifecycle wiring remain in the integration backlog. This batch did not exercise Music permissions, live LRCLIB requests, or visible playback on hardware.
+
+
+## Hydration foundation verification — 3 December 2026
+
+The committed hydration service migrates the previous policy once, persists user choices, suspends reminders during unavailable sessions, and dismisses prompts after seven seconds. Its click-through overlay and shared screen-fitting geometry are committed. The isolated snapshot passed 73 tests and signed bundle verification; the complete working tree passed 107 tests and signed bundle verification. App lifecycle wiring and the model-level fullscreen policy remain in the integration backlog. Visible fullscreen and physical-display behavior were not tested in this batch.
