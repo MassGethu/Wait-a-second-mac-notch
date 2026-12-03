@@ -24,4 +24,29 @@ import Testing
         let empty = geometry.islandFrame(width: 0, height: 24, screenFrame: display)
         #expect(!NotchGeometry.containsCursor(CGPoint(x: display.midX, y: display.maxY), in: empty))
     }
+
+    @Test func smallAsymmetricDisplayRetainsSharedDrawingAndHitCentre() {
+        let screen = CGRect(x: -450, y: 210, width: 450, height: 320)
+        let geometry = NotchGeometry(frame: screen, safeAreaTop: 32,
+                                     leftArea: CGRect(x: -450, y: 498, width: 75, height: 32),
+                                     rightArea: CGRect(x: -210, y: 498, width: 210, height: 32))
+        let size = geometry.fittingWindowSize(CGSize(width: 640, height: 360), screenFrame: screen)
+        let window = geometry.windowFrame(size: size, screenFrame: screen)
+        let hitArea = geometry.islandFrame(width: size.width - 12, height: 130, screenFrame: screen)
+        #expect(size == CGSize(width: 315, height: 320))
+        #expect(screen.contains(window))
+        #expect(window.midX == hitArea.midX)
+    }
+
+    @Test func rightOffsetMovesHitRegionWithoutMovingTheNotch() {
+        let geometry = NotchGeometry(frame: display, safeAreaTop: 0, leftArea: nil, rightArea: nil)
+        let window = geometry.windowFrame(size: CGSize(width: 1110, height: 520), screenFrame: display)
+        let centered = geometry.islandFrame(width: 920, height: 250, screenFrame: display)
+        let shifted = geometry.islandFrame(width: 920, height: 250, screenFrame: display, offsetX: 78)
+        #expect(shifted == centered.offsetBy(dx: 78, dy: 0))
+        #expect(window.contains(shifted))
+        #expect(NotchGeometry.containsCursor(CGPoint(x: geometry.notch.midX, y: display.maxY), in: shifted))
+        #expect(!NotchGeometry.containsCursor(CGPoint(x: centered.minX + 1, y: centered.midY), in: shifted))
+        #expect(NotchGeometry.containsCursor(CGPoint(x: shifted.maxX - 1, y: shifted.midY), in: shifted))
+    }
 }

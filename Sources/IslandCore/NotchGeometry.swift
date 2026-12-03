@@ -28,9 +28,9 @@ public struct NotchGeometry: Equatable, Sendable {
     }
 
     /// Visible island bounds in global AppKit coordinates. Both dimensions may change as widgets open.
-    public func islandFrame(width: CGFloat, height: CGFloat, screenFrame: CGRect) -> CGRect {
+    public func islandFrame(width: CGFloat, height: CGFloat, screenFrame: CGRect, offsetX: CGFloat = 0) -> CGRect {
         let size = CGSize(width: max(0, width), height: max(0, height))
-        return CGRect(x: notch.midX - size.width / 2, y: screenFrame.maxY - size.height,
+        return CGRect(x: notch.midX + offsetX - size.width / 2, y: screenFrame.maxY - size.height,
                       width: size.width, height: size.height).intersection(screenFrame)
     }
 
@@ -43,7 +43,14 @@ public struct NotchGeometry: Equatable, Sendable {
 
     /// A window frame of `size`, centred on the notch and flush with the top of the screen.
     public func windowFrame(size: CGSize, screenFrame: CGRect) -> CGRect {
-        CGRect(x: (notch.midX - size.width / 2).rounded(), y: screenFrame.maxY - size.height,
+        CGRect(x: notch.midX - size.width / 2, y: screenFrame.maxY - size.height,
                width: size.width, height: size.height)
+    }
+
+    /// Reserve room for both wings on an asymmetric or unusually small display.
+    public func fittingWindowSize(_ preferred: CGSize, screenFrame: CGRect) -> CGSize {
+        let availableWidth = 2 * min(notch.midX - screenFrame.minX, screenFrame.maxX - notch.midX)
+        return CGSize(width: max(0, min(preferred.width, availableWidth)),
+                      height: max(0, min(preferred.height, screenFrame.height)))
     }
 }
