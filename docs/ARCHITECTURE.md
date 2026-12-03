@@ -23,7 +23,7 @@ The sibling `Study_Tracker` repository runs a React/Vite web app with an Express
 
 The actual MV3 extension is at `~/Wait a Second_extension`, outside the two configured writable roots. Its React popup and TypeScript service worker own focus enforcement, presets, Chrome storage, and YouTube/Instagram page detection. Native messages travel between the extension and `island-host` over Chrome-framed stdio, then to `BridgeServer` over an owner-only Unix socket with same-user peer verification. Chrome's host registration allows one extension ID. The Swift app receives focus and viewing snapshots and sends the existing protocol's commands.
 
-Saved workspaces require actual browser-side tab capture and restore. Use separate message types around this native messaging boundary, with native storage acknowledging a durable save before tabs close. A local folder of browser URLs can be useful independently, but live capture and group restoration depend on browser cooperation. Keep Chrome permissions as narrow as the chosen capture modes allow.
+The workspace feature uses separate messages on the existing bridge. Chrome's optional tab and group permissions enable tab capture and ordered restore. The island writes workspaces to an owner-only archive and acknowledges the durable write before Chrome can close an explicitly selected set. The extension checks tab identity, window, URL and grouping again before closing. Recovery snapshots are opt-in and bounded.
 
 ### Native integrations
 

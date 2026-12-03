@@ -5,6 +5,8 @@ It mirrors and controls the Wait a Second Chrome extension's focus session, show
 counter like the Android doomscroll island, records Mac screen time locally, and has a
 Statistics + Insights window with the phone's rules.
 
+See the [feature matrix](docs/FEATURE_MATRIX.md) and [verification log](docs/PROGRESS.md) for the command centre's current capabilities and testing status.
+
 > "Don't block the app. Block the distraction." Detect → Pause → Reflect → Decide.
 
 Related projects:
@@ -21,7 +23,7 @@ or with Command Line Tools alone. `scripts/toolchain.sh` picks Xcode automatical
 ```bash
 ./scripts/test.sh                      # unit tests (Swift Testing)
 ./scripts/bundle.sh                    # builds build/WaitaSecondIsland.app (ad-hoc signed)
-open build/WaitaSecondIsland.app --args --demo
+open build/WaitaSecondIsland.app
 ```
 
 ### Try the island
@@ -31,18 +33,6 @@ Hover briefly over the camera to unfold the island. Click the header to keep it 
 - **Media** shows playback, transport, a seek bar and output volume. In live mode, start playback in Music or Spotify. Availability depends on the player and macOS permissions.
 - **Shelf** keeps file references for this launch. Drag files or folders from Finder to the notch, or use the plus button. Drag a tile into another app or use its context menu to reveal or remove it.
 - **Controls** groups display, audio and system actions. **Focus** keeps the existing extension controls and statistics together.
-
-For a design preview with an interactive sample record, simulated levels and a working file shelf:
-
-```bash
-open -n build/WaitaSecondIsland.app --args --preview
-```
-
-Preview mode skips the Chrome bridge, usage recorder and system monitors. To export the same SwiftUI layout as Retina PNGs without displaying a window:
-
-```bash
-build/WaitaSecondIsland.app/Contents/MacOS/WaitaSecondIsland --render-island build/previews
-```
 
 **In Xcode:** open `Package.swift` (there's no `.xcodeproj` to maintain). The schemes are
 `WaitaSecondIsland` (the app), `island-host` and `WaitaSecondIsland-Package` (all targets plus
@@ -65,8 +55,11 @@ Connect it to Chrome once (the ID is shown at chrome://extensions with Developer
 Then reload the extension. From then on, Chrome starts `island-host` (inside the .app), which opens
 the island if it isn't running. Move the pointer onto the notch to show the controls.
 
-`--demo` simulates a Reels stretch, with a new reel every 6 s, through the same code path as real snapshots. Use the hourglass menu-bar icon to
-trigger "+1", stop scrolling, or quit. The focus session itself now comes from Chrome.
+### Chrome Workspaces
+
+In the Wait a Second extension, open **Settings → Chrome Workspaces → Allow tab access**. Open **Workspaces** from the island's Home menu. Save the current Chrome window, highlighted tabs, or active group. **Save and Keep Open** is the default. **Save and Close** checks the captured tabs again after the Mac confirms the save. Automatic recovery snapshots are opt-in and stored locally on the Mac.
+
+Restore reopens normal Chrome windows with supported tabs in order and restores group details and URL anchors. General page scroll, playback position, and drafts are beyond the current restore support.
 
 ## Layout
 
@@ -75,7 +68,7 @@ trigger "+1", stop scrolling, or quit. The focus session itself now comes from C
 | `Sources/IslandCore/` | Pure logic, unit-tested: `FocusSnapshot` (countdown from timestamps, mirrors the extension's `timer.ts`), `Clock` (formatting), `NotchGeometry` (notch rect from `NSScreen` values), `Doomscroll` / `PlusOneDetector` / `Quiet` |
 | `Sources/WaitaSecondIsland/IslandPanelController.swift` | Borderless, non-activating, click-through `NSPanel` above the menu bar, on all Spaces and over full-screen apps; repositions when displays change |
 | `Sources/WaitaSecondIsland/IslandView.swift` | SwiftUI pill: wings either side of the notch, expanded "Today" row, "+1" pop and bounce |
-| `Sources/WaitaSecondIsland/IslandModel.swift` | Observable state: session snapshots from Chrome, hover, and demo doomscroll data |
+| `Sources/WaitaSecondIsland/IslandModel.swift` | Observable state: session snapshots from Chrome, hover, and live scrolling activity |
 | `Sources/IslandCore/Bridge.swift`, `UnixSocket.swift` | Message contract with the extension, framing, socket helpers |
 | `Sources/WaitaSecondIsland/BridgeServer.swift` | The app's socket server: snapshots in, commands out |
 | `Sources/island-host/main.swift` | Native-messaging host: relays frames between Chrome (stdin/stdout) and the app socket |
@@ -87,7 +80,7 @@ trigger "+1", stop scrolling, or quit. The focus session itself now comes from C
 | `Sources/WaitaSecondIsland/StatsModel.swift`, `StatsView.swift` | Statistics + Insights window (SwiftUI, Swift Charts) |
 | `Tests/IslandCoreTests/Fixtures/` | JSON from the extension's own `islandSnapshot()` / `islandStats()`: the bridge contract (regenerate with its `scripts/islandFixtures.ts`) |
 
-Dev flags: `--demo` (fake scrolling), `--stats` (open the window at launch), `--render-stats <folder>`
+Dev flags: `--stats` (open the window at launch), `--render-stats <folder>`
 (save both tabs as PNGs when stats arrive). `WAIT_A_SECOND_ISLAND_SOCKET=/path` moves the socket for
 tests, so a fake Chrome doesn't disturb the real one (Chrome never sets it).
 
@@ -150,14 +143,13 @@ Status labels: **VERIFIED ON MAC** means run and checked on the MacBook Air (Mac
 | Charging / unplugged / low-battery (20/10/5%) / charged alerts | IOKit power-source notifications | NOT VERIFIED (needs plugging in) |
 | Toggles: Sound, Keep awake, Dark mode, Wi-Fi, Lock, Screen off, Screenshot, Statistics | CoreAudio, IOPMAssertion, System Events, CoreWLAN, login.framework, pmset | States read correctly; taps NOT VERIFIED |
 
-Debug: `open build/WaitaSecondIsland.app --args --hover Controls` pins the panel open on a tab.
 Limit: on macOS 15.4+ MediaRemote no longer reports what browsers play, so YouTube in Chrome shows no track (play/pause/skip keys still go through).
 
 ### Focus, clipboard and agent activity
 
 Use **Focus → New session** to choose a goal, minutes and Light or Strict mode. Chrome runs the same start command as its popup, including paired-session rules. Reload the updated unpacked extension after building it. When the bridge is offline, **New Mac timer** runs a local countdown for this launch.
 
-**Clips** retains the last 32 text, image, Finder file and indexed screenshot entries in memory. Click a row to copy it again. The app checks the clipboard while it runs, skips transient and concealed entries, and discovers saved screenshots from the past day via Spotlight. Clear removes the displayed history.
+After three distinct copies, recent clips appear in a floating rail beside the notch. Drag a card into another app or click it to copy it. **Clips** opens the full history and its settings. The app skips transient and concealed clipboard entries. **Water Reminders** defaults to an interval of 20 minutes and shows a seven-second notification under the physical notch. Its menu holds the interval, snooze, and acknowledgment controls.
 
 Run `python3 scripts/install-agent-hooks.py` after building to register Codex and Claude Code turn events. Review the new hooks in Codex if prompted. Keep the island running and allow notifications for completion banners. Other CLI agents can run a single job through `scripts/island-run <agent> [arguments...]`; the timer covers that command's lifetime.
 
@@ -170,3 +162,9 @@ Open the island menu, choose **Study → Connect**, and sign in with the address
 The idle wings show today's pending must-dos. Open Study to complete or reopen an item, select its title to edit or reschedule, or use **Add task**. The arrow opens the item in the website calendar. Dates follow the website’s Asia/Kolkata calendar.
 
 The authenticated checklist endpoint reads and updates the existing PostgreSQL account document. Each write checks its version. The island refreshes every 20 seconds, and a visible website checks every 15 seconds and on window focus. Unsaved browser work retains the website’s existing conflict workflow. A connection error leaves the last successful view in memory. Changes require an available server.
+
+The **Upcoming** tab combines your checklist with scheduled revisions, college contests, hackathon registration or submission deadlines, worksheets, and calendar commitments. It loads planning data from the signed-in account’s existing state API when the version changes. Date-only items use 9 am India time as the default reminder anchor.
+
+**Calendar** opens a day in the selected week. **Week** shows weekly goals and progress. With the matching Study_Tracker backend, you can add timed must-do or optional tasks, complete weekly goals, and manage hackathons where your account has access. On **Hackathons**, drop a browser link to prefill the event URL. Registration, event, and submission dates have separate fields.
+
+Use the bell in the Study header to enable macOS notifications and choose the advance notice. An item’s bell sets a specific reminder time and an optional follow-up one hour later. Notification actions open the tracker, snooze for 15 minutes, or complete a must-do. The island queues the nearest 60 alerts with macOS, refreshes them as work changes, and keeps reminder preferences per account on this Mac.

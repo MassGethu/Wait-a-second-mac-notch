@@ -1,0 +1,64 @@
+{
+    "configurations": [
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:WaitaSecond_dynamicIsland}",
+            "name": "Debug island-keep-awake",
+            "target": "island-keep-awake",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug island-keep-awake"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:WaitaSecond_dynamicIsland}",
+            "name": "Release island-keep-awake",
+            "target": "island-keep-awake",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release island-keep-awake"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:WaitaSecond_dynamicIsland}",
+            "name": "Debug island-host",
+            "target": "island-host",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug island-host"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:WaitaSecond_dynamicIsland}",
+            "name": "Release island-host",
+            "target": "island-host",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release island-host"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:WaitaSecond_dynamicIsland}",
+            "name": "Debug WaitaSecondIsland",
+            "target": "WaitaSecondIsland",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug WaitaSecondIsland"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:WaitaSecond_dynamicIsland}",
+            "name": "Release WaitaSecondIsland",
+            "target": "WaitaSecondIsland",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release WaitaSecondIsland"
+        }
+    ]
+}
