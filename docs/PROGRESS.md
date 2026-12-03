@@ -49,3 +49,11 @@
 - Recorded the hydration app service, preference migration, reminder menus, unavailable-session suspension, snooze, and seven-second prompt expiry. Migration/history retention and real timer-dismissal tests use isolated preference suites.
 - Recorded the independent click-through reminder overlay and compact reminder view, with a physical-notch centering regression test. App lifecycle wiring and model presentation-policy integration remain for a later batch.
 - Verification: the isolated proposed snapshot passed 73 tests (18 app and 55 core); the complete working tree passed 107 tests (52 app and 55 core). Both signed local bundles built and verified. No running app was relaunched; visible fullscreen behavior and display hardware were not exercised.
+
+
+## 2026-12-03 — Keep Awake companion commit batch
+
+- Recorded the companion helper target and signed packaging. The helper serializes recovery with a kernel lock, syncs the original-setting journal before power changes, and preserves recovery state on failure.
+- Recorded the authorization/installation service and durable-state controller. Existing tests verify installer and AppleScript syntax without execution, repeated-click suppression, app-exit behavior, failed restoration status, and inherited child-process locks using temporary data.
+- Verification: the isolated proposed snapshot passed 78 tests (23 app and 55 core); the complete working tree passed 107 tests (52 app and 55 core). Both signed local bundles built and verified. No helper was installed and no privileged command or power-setting change was executed.
+- Command-centre wiring remains in the integration backlog. Administrator approval, closed-lid operation, force-quit recovery, and reboot recovery remain live checks documented in the recovery guide.

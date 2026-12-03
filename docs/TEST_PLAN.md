@@ -31,3 +31,14 @@ An outer workspace policy can prevent the socket round-trip test from binding. R
 | Long uptime | Compare idle CPU and memory over several hours, sleep/wake, Chrome reconnect, clipboard load, and repeated app activation. Check durable files and logs for leaks or unbounded growth. |
 
 Capture screenshots of the running island for idle, playback, expanded and hanging clipboard states when the signed app and target display can be exercised. The existing model tests and preview renderer do not verify hardware interactions.
+
+## Keep Awake recovery checks
+
+See [Keep Awake](KEEP_AWAKE.md) for the recovery design and manual restore command. Use the actual signed bundle for these live checks; automated tests do not close the lid or reboot the Mac.
+
+1. Note the original effective `SleepDisabled` value from `pmset -g`. Click Keep Awake and cancel authorization; verify no override/session is created. Approve a subsequent request and verify the root-owned helper, journal, and system LaunchDaemon are installed before sleep is disabled.
+2. Exercise each duration, change duration while active, and use Turn off. Verify the original setting is retained across changes and restored after stopping. If the original was true, restoration must leave it true.
+3. With the Mac ventilated and no external display, verify background work continues when the lid closes. Check AC and battery behavior on the target hardware; avoid a reboot during unsaved work.
+4. Force-quit the app during a timed session. Verify the system job restores the original setting at expiry (allow launchd scheduling latency), then reopen the app and verify Off.
+5. Reboot before a timed session expires and during an indefinite session. After boot/unlock, verify the job restores the original setting rather than resuming the session, with or without the app running.
+6. Verify a failed restoration retains the recovery journal and retries. Do not remove the journal or uninstall the job before successful restoration. Controlled failure injection should use temporary data/test doubles; do not corrupt the live recovery record.
