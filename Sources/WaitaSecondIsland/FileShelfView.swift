@@ -174,13 +174,8 @@ private struct ShelfFileTile: View {
     @Environment(\.displayScale) private var scale
 
     var body: some View {
-        Group {
-            if available {
-                tile.onDrag { store.dragProvider(for: url) }
-            } else {
-                tile
-            }
-        }
+        tile
+        .overlay { FileShelfDragSource(store: store, url: url, onClick: showInfo) }
         .contextMenu {
             Button("Open", systemImage: "arrow.up.right") { store.open(url) }.disabled(!available)
             Button("Show in Finder", systemImage: "magnifyingglass") { store.reveal(url) }.disabled(!available)
@@ -281,6 +276,8 @@ private struct ShelfFileInfo: View {
                 else { Image(systemName: "doc.badge.questionmark").font(.title3) }
             }
             .frame(width: 32, height: 32)
+            .overlay { FileShelfDragSource(store: store, url: url, onClick: {}) }
+            .help("Drag the original file to Finder or another app.")
             .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {

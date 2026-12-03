@@ -128,7 +128,7 @@ final class IslandPanelController {
     }
 
     private func updateClickThrough() {
-        setAcceptsClicks(NotchGeometry.containsCursor(NSEvent.mouseLocation, in: pillRect))
+        setAcceptsClicks(model.fileShelf.isDragging || NotchGeometry.containsCursor(NSEvent.mouseLocation, in: pillRect))
     }
 
     private func setAcceptsClicks(_ accepts: Bool) {
@@ -160,6 +160,11 @@ final class IslandPanelController {
     }
 
     private func trackPointer() {
+        if model.fileShelf.isDragging {
+            cancelPending()
+            updateClickThrough()
+            return
+        }
         let point = NSEvent.mouseLocation
         // Most pointer events arrive far from the island. Skip widget layout and AppKit updates there.
         if !model.hovered && enterTask == nil && !NotchGeometry.containsCursor(point, in: panel.frame) {
