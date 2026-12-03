@@ -13,7 +13,7 @@ enum IslandPreview {
     static func prepare(_ model: IslandModel) {
         model.previewMode = true
         model.battery = BatteryState(percent: 84, charging: false, pluggedIn: false, minutesLeft: 319)
-        model.volume = 0.62
+        model.audioOutput = AudioOutput(name: "Mac speakers", level: 0.62, isMuted: false, canSetVolume: true, canSetMute: true)
         model.brightness = 0.76
         model.wifiOn = true
         var index = 0
@@ -47,12 +47,18 @@ enum IslandPreview {
             track.sampled = now
             model.nowPlaying = track
         }
-        model.actions.setVolume = { [weak model] in model?.volume = $0; model?.muted = false }
+        model.actions.setVolume = { [weak model] in model?.audioOutput.level = $0; model?.audioOutput.isMuted = false }
         model.actions.setBrightness = { [weak model] in model?.brightness = $0 }
-        model.actions.toggleMute = { [weak model] in model?.muted.toggle() }
+        model.actions.toggleMute = { [weak model] in if let model { model.audioOutput.isMuted = !model.muted } }
         model.actions.toggleWiFi = { [weak model] in model?.wifiOn.toggle() }
         model.actions.toggleDarkMode = { [weak model] in model?.darkMode.toggle() }
-        model.actions.toggleKeepAwake = { [weak model] in model?.keepAwake.toggle() }
+        model.actions.toggleKeepAwake = { [weak model] in
+            guard let model else { return }
+            model.keepAwakeState = model.keepAwake ? .off : .on(until: Date.now.addingTimeInterval(30 * 60))
+        }
+        model.actions.startKeepAwake = { [weak model] duration in
+            model?.keepAwakeState = .on(until: duration.seconds.map { Date.now.addingTimeInterval($0) })
+        }
     }
 
     /// Render the production layout at Retina scale. No desktop pixels or private user activity are captured.
@@ -63,7 +69,8 @@ enum IslandPreview {
         let now = model.nowPlaying?.sampled ?? Date()
         func write(_ name: String) throws {
             let rowHeight = model.rowsHeight(at: now)
-            let size = CGSize(width: model.pillWidth + 30, height: model.pillHeight + rowHeight + 18)
+            let size = CGSize(width: model.pillWidth(at: now) + 2 * model.pillOffset(at: now) + 30,
+                              height: model.pillHeight + rowHeight + 18)
             let view = IslandView(model: model).surface(now: now)
                 .frame(width: size.width, height: size.height)
                 .environment(\.colorScheme, .dark)

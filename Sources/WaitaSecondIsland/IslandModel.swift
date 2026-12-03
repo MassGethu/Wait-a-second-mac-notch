@@ -3,16 +3,30 @@ import Foundation
 import IslandCore
 import Observation
 
-/// What the island shows. Filled by snapshots from the Chrome extension (or by `--demo`).
+/// What the island shows. Filled by snapshots from the Chrome extension.
 @MainActor @Observable
 final class IslandModel {
-    var studyShowsDeadlines = false
+    var reminder: AgendaItem?
+    private var reminderTimeout: Task<Void, Never>?
+    func displayReminder(_ item: AgendaItem) -> Bool {
+        guard allowsInterruptions, hovered || NSApp.isActive, study.authenticated, hud == nil, dmCheckin == nil, !showsNotice(at: Date()),
+              visibleSession == nil, scrolling(at: Date()) == nil, agent.latest == nil,
+              nowPlaying?.playing != true, !menuOpen, !expanded,
+              !NSApp.currentSystemPresentationOptions.contains(.fullScreen) else { return false }
+        reminder = item
+        reminderTimeout?.cancel()
+        reminderTimeout = Task {
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled { reminder = nil }
+        }
+        return true
+    }
     let study = StudyTracker()
+    var studyShowsDeadlines = false
     var session: FocusSnapshot?
     private(set) var localTimer: FocusSnapshot?
     private var timerExpiry: Task<Void, Never>?
     var visibleSession: FocusSnapshot? { session ?? localTimer }
-
     var requestBrowserFocus: (FocusDraft) -> Void = { _ in }
     private(set) var focusRequestPending = false
     private(set) var focusRequestMessage: String?
@@ -108,11 +122,16 @@ final class IslandModel {
 
     var nowPlaying: NowPlaying?
     var artwork: NSImage?
+    let musicLyrics = MusicLyrics()
     var battery: BatteryState?
-    var volume: Float = 0
-    var muted = false
+    var audioOutput = AudioOutput()
+    var volume: Float { audioOutput.level ?? 0 }
+    var muted: Bool { audioOutput.isMuted == true }
     var brightness: Float?
-    var keepAwake = false
+    var keepAwakeState: KeepAwakeController.State = .off
+    var keepAwake: Bool { keepAwakeState.isOn }
+    var keepAwakeBusy = false
+    var keepAwakeError: String?
     var wifiOn = false
     var darkMode = false
     var actions = SystemActions()
@@ -125,12 +144,13 @@ final class IslandModel {
     }
 
     /// The hover panel's pages.
-    enum Tab: String, CaseIterable, Hashable { case focus = "Focus", home = "Home", study = "Study", shelf = "Shelf", clipboard = "Clips", controls = "Controls" }
+    enum Tab: String, CaseIterable, Hashable { case focus = "Focus", home = "Home", study = "Study", shelf = "Shelf", clipboard = "Clips", workspaces = "Workspaces", controls = "Controls" }
     var tab: Tab = .home { didSet { menuOpen = false } }
     var menuOpen = false
     let clipboard = IslandClipboard()
+    let workspaces = ChromeWorkspaces()
     let agent = AgentActivity()
-    var composeSession: () -> Void = {}
+    let hydration = HydrationReminders()
     let fileShelf = FileShelfStore()
     var toggleIsland: () -> Void = {}
     var previewMode = false
@@ -149,16 +169,50 @@ final class IslandModel {
         }
     }
 
+    func canShowSystemLevel(at now: Date) -> Bool {
+        guard allowsInterruptions, !hovered, !keyboardOpen, !pinnedHover,
+              showsIntervention(at: now) == nil else { return false }
+        switch presentation(at: now) {
+        case .idle, .compact, .transient(.hud(.volume)), .transient(.hud(.brightness)): return true
+        default: return false
+        }
+    }
+
+    func updateAudioOutput(_ output: AudioOutput, showsFeedback: Bool) {
+        let previous = audioOutput
+        audioOutput = output
+        guard showsFeedback, let routeID = previous.routeID, output.routeID == routeID,
+              let level = output.level, let previousLevel = previous.level, canShowSystemLevel(at: .now) else { return }
+        let muteChanged = previous.isMuted != nil && output.isMuted != nil && previous.isMuted != output.isMuted
+        if abs(level - previousLevel) > 0.001 || muteChanged {
+            flash(.volume(level, muted: output.isMuted == true))
+        }
+    }
+
+    func updateBrightness(_ level: Float?, showsFeedback: Bool) {
+        brightness = level
+        if showsFeedback, let level, canShowSystemLevel(at: .now) { flash(.brightness(level)) }
+    }
+
     /// Hover opens on what matters now: Focus while a session or scroll runs, else Media when something plays.
     func beginHover() {
-        if visibleSession != nil || scrolling(at: Date()) != nil { tab = .focus }
-        else if agent.latest == nil, hud == nil, nowPlaying?.playing != true, dmCheckin == nil, !study.pending.isEmpty { tab = .study }
+        tab = visibleSession != nil || scrolling(at: Date()) != nil ? .focus : .home
         hovered = true
     }
 
     /// Set by `IslandPanelController` from the screen's notch.
     var notchWidth: CGFloat = 185
     var pillHeight: CGFloat = 32
+    var maximumPillWidth: CGFloat = 1098
+    var maximumPillHeight: CGFloat = 520
+    var maximumRightOffset: CGFloat = 78
+    var reducedMotion = false
+    /// AppKit controls this when the display is in fullscreen or protected presentation.
+    var presentationSuppressed = false
+    var compactLyricsHovered = false
+    var compactOnly = false
+    var allowsInterruptions: Bool { !presentationSuppressed && !compactOnly }
+    var keyboardOpen = false
 
     /// Sends a command to the extension; wired up by `AppDelegate`.
     var send: (IslandCommand) -> Void = { _ in }
@@ -178,23 +232,29 @@ final class IslandModel {
 
     /// One row below the notch. The view draws them in this order; the panel's hover area adds up their heights.
     enum Row: Hashable {
-        case checkin, notice, today, controls, tracking, next
-        case study, agents, navigation, media, mediaEmpty, utilities, shelf, clipboard, sliders, toggles
+        case checkin, notice, focus
+        case workspaceReminder, workspaces
+        case studyReminder, study, agents, navigation, media, mediaEmpty, lyrics, utilities, shelf, clipboard, sliders, toggles, controlStatistics
         var height: CGFloat {
             switch self {
+            case .studyReminder: 62
+            case .workspaceReminder: 68
+            case .workspaces: 222
             case .study: 190
             case .agents: 30
             case .navigation: 106
             case .utilities: 53
-            case .clipboard: 150
+            case .clipboard: 160
             case .shelf: 126
             case .media: 109
             case .mediaEmpty: 109
-            case .sliders: 58
-            case .toggles: 100
+            case .lyrics: 170
+            case .sliders: 88
+            case .toggles: 150
+            case .controlStatistics: 24
             case .checkin: IslandModel.checkinHeight
-            case .notice, .controls, .tracking: IslandModel.controlsHeight
-            case .today, .next: IslandModel.lineHeight
+            case .notice: IslandModel.controlsHeight
+            case .focus: 190
             }
         }
     }
@@ -214,42 +274,127 @@ final class IslandModel {
         return i
     }
 
-    /// The rows below the notch right now. A check-in, then the scheduled-start notice, open on their own;
-    /// everything else is for hover.
+    enum Presentation: Equatable {
+        enum Transient: Equatable {
+            case checkin, scheduledStart, studyReminder, shortVideoCount
+            case workspaceReminder
+            case hud(HUD)
+        }
+        case idle, compact, expanded
+        case transient(Transient)
+        case panel(Tab)
+        case special(Tab)
+    }
+
+    var canShowHydration: Bool { allowsInterruptions && dmCheckin == nil }
+
+    func canShowWorkspaceReminder(at now: Date) -> Bool { !hovered && !hydration.isShowing && workspaceReminderFits(at: now) }
+
+    private func workspaceReminderFits(at now: Date) -> Bool {
+        allowsInterruptions && !keyboardOpen && visibleSession == nil && dmCheckin == nil &&
+            reminder == nil && hud == nil && !showsNotice(at: now) && scrolling(at: now) == nil
+    }
+
+    /// Resolve the visible surface once for widget presentation and the panel's pointer geometry.
+    /// Producers keep their activity state while a higher-priority presentation is visible.
+    func presentation(at now: Date) -> Presentation {
+        if !allowsInterruptions {
+            return hasActivity(at: now) ? .compact : .idle
+        }
+        if dmCheckin != nil { return .transient(.checkin) }
+        if reminder != nil, study.authenticated, !showsNotice(at: now), hud == nil, agent.latest == nil,
+           visibleSession == nil, scrolling(at: now) == nil, nowPlaying?.playing != true {
+            return .transient(.studyReminder)
+        }
+        if workspaces.dueReminder != nil, workspaceReminderFits(at: now) {
+            return .transient(.workspaceReminder)
+        }
+        if hovered {
+            if menuOpen { return .expanded }
+            switch tab {
+            case .home: return .expanded
+            case .clipboard: return .special(tab)
+            default: return .panel(tab)
+            }
+        }
+        if showsNotice(at: now) { return .transient(.scheduledStart) }
+        if showsIntervention(at: now) == nil, let hud { return .transient(.hud(hud)) }
+        if expanded, scrolling(at: now) != nil { return .transient(.shortVideoCount) }
+        return hasActivity(at: now) ? .compact : .idle
+    }
+
+    /// The rows below the notch for the resolved presentation.
     func rows(at now: Date) -> [Row] {
-        if dmCheckin != nil { return [.checkin] }
-        if !hovered { return showsNotice(at: now) ? [.notice] : [] }
-        if menuOpen { return [.navigation] }
+        switch presentation(at: now) {
+        case .transient(.checkin): return [.checkin]
+        case .transient(.studyReminder): return [.studyReminder]
+        case .transient(.workspaceReminder): return [.workspaceReminder]
+        case .transient(.scheduledStart): return [.notice]
+        case .idle, .compact, .transient: return []
+        case .expanded where menuOpen: return [.navigation]
+        case .expanded, .panel, .special: break
+        }
         var rows: [Row] = []
         switch tab {
         case .study: rows.append(.study)
-        case .focus:
-            if connected, today != nil { rows.append(.today) }
-            rows.append(.controls)
-            if offersTracking { rows.append(.tracking) }
-            if connected, session == nil, nextSchedule != nil { rows.append(.next) }
+        case .focus: rows.append(.focus)
         case .home:
-            rows += [nowPlaying == nil ? .mediaEmpty : .media, .utilities]
+            rows.append(nowPlaying == nil ? .mediaEmpty : .media)
+            rows.append(.utilities)
+            if nowPlaying != nil, musicLyrics.isVisible { rows.append(.lyrics) }
         case .clipboard:
             rows.append(.clipboard)
+        case .workspaces:
+            rows.append(.workspaces)
         case .shelf:
             rows.append(.shelf)
         case .controls:
             rows += [.sliders, .toggles]
+            if battery != nil || (connected && today != nil) || visibleSession != nil { rows.append(.controlStatistics) }
         }
         if agent.latest != nil { rows.append(.agents) }
         return rows
     }
 
-    /// The rows are open (on hover, or on their own).
-    func rowsShown(at now: Date) -> Bool { !rows(at: now).isEmpty }
-
-    /// Height of the rows below the notch.
-    func height(for row: Row) -> CGFloat {
-        previewMode && row == .toggles ? 50 : row.height
+    func showsNavigation(at now: Date) -> Bool {
+        switch presentation(at: now) {
+        case .expanded, .panel, .special: true
+        default: false
+        }
     }
 
-    func rowsHeight(at now: Date) -> CGFloat { rows(at: now).reduce(0) { $0 + height(for: $1) } }
+    func presentedHUD(at now: Date) -> HUD? {
+        if case .transient(.hud(let hud)) = presentation(at: now) { return hud }
+        return nil
+    }
+
+    /// Height of the rows below the notch.
+    func height(for row: Row, at now: Date = .now) -> CGFloat {
+        if row == .focus && pillWidth(at: now) < 620 { return 226 }
+        if homeHasDetailedLayout(at: now) {
+            switch row {
+            case .media, .mediaEmpty: return 168
+            case .utilities: return 54
+            default: break
+            }
+        }
+        return previewMode && row == .toggles ? 100 : row.height
+    }
+
+    func rowsHeight(at now: Date) -> CGFloat { rows(at: now).reduce(0) { $0 + height(for: $1, at: now) } }
+
+    func visibleRowsHeight(at now: Date) -> CGFloat {
+        let rows = rows(at: now)
+        let total = rows.reduce(CGFloat.zero) { $0 + height(for: $1, at: now) }
+        let limit = rows.contains(.lyrics) ? height(for: .media, at: now) + height(for: .utilities, at: now) + height(for: .lyrics, at: now) : 230
+        return min(total, limit, max(0, maximumPillHeight - pillHeight - 4))
+    }
+
+    func surfaceHeight(at now: Date) -> CGFloat {
+        if presentation(at: now) == .transient(.shortVideoCount) { return pillHeight + 26 }
+        let rows = visibleRowsHeight(at: now)
+        return pillHeight + rows + (rows > 0 ? 4 : 0)
+    }
 
     /// The doomscroll view replaces the focus view while a Reels/Shorts viewer is on screen (Android).
     func scrolling(at now: Date) -> Doomscroll? {
@@ -258,38 +403,82 @@ final class IslandModel {
     }
 
     /// Something to show beside the notch. With nothing, the pill is just the notch (invisible on the bezel).
-    var hasContent: Bool {
-        !study.pending.isEmpty || agent.latest != nil || doomscroll?.since != nil || visibleSession != nil || dmCheckin != nil || hud != nil || nowPlaying?.playing == true
+    private func hasActivity(at now: Date) -> Bool {
+        !study.pending.isEmpty || agent.latest != nil || scrolling(at: now) != nil || visibleSession != nil || nowPlaying?.playing == true
     }
 
     /// Keep one source of sizing for SwiftUI and the AppKit hit region, including notchless displays.
-    var pillWidth: CGFloat {
-        if hovered || dmCheckin != nil || noticeUntil != nil { return max(464, notchWidth + 236) }
-        if agent.latest != nil && scrolling(at: Date()) == nil && !expanded && hud == nil { return max(140, notchWidth + (agent.active.count > 1 || nowPlaying?.playing == true ? 176 : 128)) }
-        if !expanded, hud == nil, visibleSession == nil, doomscroll?.since == nil, nowPlaying?.playing == true {
-            return max(110, notchWidth + 90)
-        }
-        switch hud {
-        case .volume, .brightness: return max(264, notchWidth + 244)
-        default: break
-        }
-        if expanded || hud != nil || hasContent { return max(250, notchWidth + 220) }
-        return notchWidth > 0 ? notchWidth : 96
+    var pillWidth: CGFloat { pillWidth(at: Date()) }
+
+    func pillWidth(at now: Date) -> CGFloat {
+        min(preferredWidth(at: now), maximumPillWidth)
     }
 
-    var wingWidth: CGFloat { max(0, (pillWidth - notchWidth) / 2 - Self.wingPadding) }
+    func pillOffset(at now: Date) -> CGFloat {
+        guard showsNavigation(at: now) else { return 0 }
+        let width = pillWidth(at: now)
+        return min(maximumRightOffset, max(0, (maximumPillWidth - width) / 2), wingWidth(at: now))
+    }
+
+    func homeShowsStudyColumn(at now: Date) -> Bool { pillWidth(at: now) >= 420 }
+    func homeHasDetailedLayout(at now: Date) -> Bool { tab == .home && pillWidth(at: now) >= 620 }
+
+    private func preferredWidth(at now: Date) -> CGFloat {
+        switch presentation(at: now) {
+        case .expanded:
+            return max(920, notchWidth + 236)
+        case .panel(.focus):
+            return max(760, notchWidth + 236)
+        case .panel(.study), .panel(.workspaces), .special(.clipboard):
+            return max(690, notchWidth + 236)
+        case .panel, .special, .transient(.checkin), .transient(.studyReminder), .transient(.scheduledStart):
+            return max(464, notchWidth + 236)
+        case .transient(.workspaceReminder):
+            return max(300, notchWidth + 152)
+        case .transient(.hud(.volume)), .transient(.hud(.brightness)):
+            return max(264, notchWidth + 244)
+        case .transient:
+            return max(250, notchWidth + 220)
+        case .compact:
+            if agent.latest != nil && scrolling(at: now) == nil {
+                return max(140, notchWidth + (agent.active.count > 1 || nowPlaying?.playing == true ? 176 : 128))
+            }
+            if visibleSession == nil, scrolling(at: now) == nil, nowPlaying?.playing == true {
+                return max(310, notchWidth + 246)
+            }
+            return max(250, notchWidth + 220)
+        case .idle:
+            return notchWidth > 0 ? notchWidth : 96
+        }
+    }
+
+    var wingWidth: CGFloat { wingWidth(at: Date()) }
+    func wingWidth(at now: Date) -> CGFloat { max(0, (pillWidth(at: now) - notchWidth) / 2 - Self.wingPadding) }
+
+    func compactLyrics(at now: Date) -> LyricDocument? {
+        guard presentation(at: now) == .compact, allowsInterruptions, musicLyrics.isVisible,
+              let track = nowPlaying, track.playing, let lyrics = timedLyrics else { return nil }
+        return lyrics
+    }
+
+    private var timedLyrics: LyricDocument? {
+        guard let track = nowPlaying, let document = musicLyrics.entry(for: track.key)?.document,
+              document.isTimed else { return nil }
+        return document
+    }
 
     var needsClock: Bool {
-        agent.latest != nil || visibleSession != nil || doomscroll?.since != nil || intervention != nil ||
-        (hovered && tab == .home && nowPlaying?.playing == true)
+        !presentationSuppressed && (agent.latest != nil || visibleSession != nil || doomscroll?.since != nil ||
+        intervention != nil || (nowPlaying?.playing == true &&
+        ((hovered && tab == .home) || timedLyrics != nil)))
     }
 
     // MARK: Snapshots
 
     func apply(_ snapshot: IslandSnapshot) {
         if snapshot.session != nil {
-            finishFocusRequest()
             endLocalTimer()
+            finishFocusRequest()
         }
         session = snapshot.session
         quickStart = snapshot.quickStart
@@ -336,59 +525,5 @@ final class IslandModel {
             guard !Task.isCancelled else { return }
             self?.expanded = false
         }
-    }
-
-    // MARK: Demo (`--demo`): synthetic snapshots through the same path as real ones
-
-    private var demoTask: Task<Void, Never>?
-
-    func demoNextVideo() {
-        let now = Date().epochMs
-        if var d = doomscroll, d.isViewing(at: now), d.stretchId.hasPrefix("demo") {
-            let live = now - (d.since ?? now)
-            d.viewerMs += live; d.todayViewerMs += live; d.since = now
-            d.videos += 1; d.todayVideos += 1
-            setDoomscroll(d)
-        } else {
-            setDoomscroll(Doomscroll(platform: .reels, stretchId: "demo-\(now)", videos: 1, viewerMs: 0, since: now,
-                                     todayVideos: 48, todayViewerMs: 4_025_000))
-        }
-    }
-
-    func startDemoScrolling() {
-        demoTask?.cancel()
-        demoTask = Task { [weak self] in
-            while !Task.isCancelled {
-                self?.demoNextVideo()
-                // Keep confirming the viewer like the extension's 5 s heartbeat.
-                try? await Task.sleep(for: .seconds(6))
-            }
-        }
-    }
-
-    /// Shows a scheduled-start notice locally (Skip only clears it).
-    func demoScheduled() {
-        let now = Date().epochMs
-        session = FocusSnapshot(topic: "Deep Work", mode: .strict, plannedDurationMinutes: 60, startTimestamp: now)
-        today = .init(focusMinutes: 72, attempts: 3, redirects: 2, reels: 48, shorts: 6)
-        let s = IslandSnapshot.Scheduled(name: "Deep Work", skipUntil: now + 5 * 60_000)
-        scheduled = s
-        announce()
-    }
-
-    func clearDemoSession() {
-        session = nil; scheduled = nil; noticeUntil = nil
-    }
-
-    /// Shows a check-in locally; its buttons only clear it (no extension involved).
-    func demoCheckin() {
-        dmCheckin = dmCheckin == nil ? .init(minutes: 10) : nil
-    }
-
-    func stopDemoScrolling() {
-        demoTask?.cancel()
-        collapseTask?.cancel()
-        expanded = false
-        setDoomscroll(nil)
     }
 }

@@ -12,7 +12,6 @@ extension EnvironmentValues {
     }
 }
 
-
 /// The black pill wrapped around the camera notch.
 ///
 /// Resting: `[left wing] [notch gap] [right wing]`, the same height as the notch.
@@ -24,8 +23,14 @@ extension EnvironmentValues {
 /// controls while the pointer is over the island.
 struct IslandView: View {
     let model: IslandModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @FocusState private var navigationFocused: Bool
     @State private var bounce: CGFloat = 1
+
+    private var reduceMotion: Bool { systemReduceMotion || model.reducedMotion }
+    private var openingTransition: AnyTransition {
+        reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top))
+    }
 
     // The same accents as the Chrome popup and the Android app: Light #9c88f7, Strict #f2a15f, ready #7ed8be.
     private let purple = Color(red: 0.61, green: 0.53, blue: 0.97)
@@ -40,98 +45,175 @@ struct IslandView: View {
 
     /// Shared with the native preview exporter so captures use the same layout as the panel.
     func surface(now: Date) -> some View {
-        VStack(spacing: 0) {
+        let presentation = model.presentation(at: now)
+        let navigationVisible = model.showsNavigation(at: now)
+        let celebrating = presentation == .transient(.shortVideoCount)
+        let width = model.pillWidth(at: now)
+        let wingWidth = model.wingWidth(at: now)
+        let offset = model.pillOffset(at: now)
+        let hasNavigationButton = navigationVisible && (model.tab != .home || model.menuOpen || !model.homeHasDetailedLayout(at: now))
+        let showsHeaderStatus = !hasNavigationButton || wingWidth + offset >= 100
+        let rows = model.rows(at: now)
+        return VStack(spacing: 0) {
                 Button(action: model.toggleIsland) {
                     HStack(spacing: 0) {
-                        if model.wingWidth > 0 {
-                        headerLeading(now: now)
-                            .frame(width: model.wingWidth, alignment: .leading)
-                            .padding(.leading, IslandModel.wingPadding)
+                        if wingWidth > 0 {
+                            headerLeading(now: now, navigationVisible: navigationVisible, presentation: presentation)
+                                .frame(width: wingWidth - offset, alignment: .leading)
+                                .padding(.leading, IslandModel.wingPadding)
                         }
                         Color.clear.frame(width: model.notchWidth)
-                        if model.wingWidth > 0 {
-                        headerTrailing(now: now)
-                            .frame(width: model.wingWidth, alignment: .trailing)
-                            .padding(.trailing, IslandModel.wingPadding)
+                        if wingWidth > 0 {
+                            Group {
+                                if showsHeaderStatus {
+                                    headerTrailing(now: now, navigationVisible: navigationVisible, presentation: presentation)
+                                } else { Color.clear }
+                            }
+                                .frame(width: wingWidth + offset, alignment: .trailing)
+                                .padding(.trailing, IslandModel.wingPadding)
                         }
                     }
                     .frame(height: model.pillHeight)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(model.hovered ? "Toggle island" : "Open island")
-
-                .overlay(alignment: .leading) {
-                    if model.hovered && model.dmCheckin == nil && (model.tab != .home || model.menuOpen) {
-                        Button { model.menuOpen.toggle() } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: model.menuOpen ? "xmark" : "line.3.horizontal")
-                                Text(model.tab.rawValue)
+                .accessibilityLabel(navigationVisible ? "Toggle island" : "Open island")
+                .overlay(alignment: .trailing) {
+                    if showsCompactLyrics(at: now) {
+                        let previewVisible = model.compactLyrics(at: now) != nil
+                            && CompactLyricsPreview.width(pillWidth: width, maximumWidth: model.maximumPillWidth) >= 100
+                        Button {
+                            if previewVisible {
+                                model.musicLyrics.isVisible = false
+                                return
                             }
-                            .font(.system(size: 12, weight: .semibold))
-                            .padding(.horizontal, 9).frame(height: 24)
-                            .background(.white.opacity(0.10), in: Capsule())
+                            model.toggleIsland()
+                            model.tab = .home
+                            model.musicLyrics.isVisible = true
+                        } label: {
+                            Image(systemName: previewVisible ? "quote.bubble.fill" : "quote.bubble")
+                                .font(.system(size: 11, weight: .medium))
+                                .frame(width: 20, height: 24)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .padding(.leading, IslandModel.wingPadding)
-                        .accessibilityLabel(model.menuOpen ? "Close navigation" : "Open navigation, current page \(model.tab.rawValue)")
+                        .padding(.trailing, IslandModel.wingPadding)
+                        .accessibilityLabel(previewVisible ? "Hide lyrics" : "Show lyrics")
+                        .help(previewVisible ? "Hide lyrics" : "Show lyrics")
                     }
                 }
 
-                if model.expanded, let scroll = model.scrolling(at: now) {
+                .overlay(alignment: .trailing) {
+                    if hasNavigationButton {
+                        let onDashboard = model.tab == .home && !model.menuOpen
+                        Button {
+                            if onDashboard { model.menuOpen = true }
+                            else { model.tab = .home }
+                        } label: {
+                            Image(systemName: onDashboard ? "square.grid.2x2" : "arrow.uturn.backward")
+                                .font(.system(size: 11, weight: .semibold))
+                                .frame(width: 28, height: 24)
+                                .background(.white.opacity(0.10), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.trailing, IslandModel.wingPadding + (showsHeaderStatus ? (model.battery == nil ? 19 : 58) : 0))
+                        .accessibilityLabel(onDashboard ? "Open modules" : "Back to dashboard")
+                        .help(onDashboard ? "Open modules" : "Back to dashboard")
+                        .focusable()
+                        .focused($navigationFocused)
+                        .onChange(of: model.keyboardOpen, initial: true) { _, open in
+                            navigationFocused = open
+                        }
+                    }
+                }
+
+                if celebrating, let scroll = model.scrolling(at: now) {
                     Text(todayLine(scroll, now: now))
                         .font(.system(size: 13, weight: .medium, design: .rounded).monospacedDigit())
                         .foregroundStyle(.white.opacity(0.85))
-                        .padding(.bottom, 10)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                        .frame(height: 26)
+                        .transition(openingTransition)
                 }
-                let rows = model.rows(at: now)
                 if !rows.isEmpty {
-                    VStack(spacing: 0) {
-                        ForEach(rows, id: \.self) { row in self.row(row, now: now).frame(height: model.height(for: row)) }
+                    let visibleHeight = model.visibleRowsHeight(at: now)
+                    Group {
+                        if visibleHeight < model.rowsHeight(at: now) {
+                            ScrollView { widgetRows(rows, now: now) }.frame(height: visibleHeight)
+                        } else {
+                            widgetRows(rows, now: now)
+                        }
                     }
-                    .padding(.bottom, 4)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .padding(.bottom, visibleHeight > 0 ? 4 : 0)
+                    .transition(openingTransition)
                 }
             }
-            .frame(width: model.pillWidth)
+            .frame(width: width)
             .background(
-                IslandShape(topFlare: model.wingWidth == 0 ? 0 : 6, bottomRadius: model.expanded || model.rowsShown(at: now) ? 20 : 12).fill(.black)
+                IslandShape(topFlare: wingWidth == 0 ? 0 : 9,
+                            bottomRadius: model.homeHasDetailedLayout(at: now) ? 30 : (!rows.isEmpty || celebrating ? 20 : 12))
+                    .fill(.black)
             )
             .overlay(alignment: .bottomLeading) {
                 if !reduceMotion {
                     PlusOne(trigger: model.popCount)
                         .padding(.leading, IslandModel.wingPadding + 6)
+                        .opacity(celebrating ? 1 : 0)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
             }
             .fileShelfDropTarget(store: model.fileShelf) {
+                guard model.allowsInterruptions else { return }
                 model.hovered = true
                 model.tab = .shelf
             }
-            .scaleEffect(bounce, anchor: .top)
-            .onChange(of: model.popCount) { _, _ in pulse() }
-            .onChange(of: model.dmCheckin != nil) { _, due in if due { pulse() } }
-            .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.90), value: model.pillWidth)
-            .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.92), value: model.rows(at: now))
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: model.hud)
+            .scaleEffect(reduceMotion ? 1 : bounce, anchor: .top)
+            .onChange(of: model.popCount) { _, _ in if celebrating { pulse() } }
+            .onChange(of: presentation) { _, next in
+                if next == .transient(.checkin) { pulse() }
+            }
+            .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.90), value: width)
+            .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.32, dampingFraction: 0.92), value: rows)
+            .animation(.easeOut(duration: 0.16), value: model.presentedHUD(at: now))
+            .overlay(alignment: .topTrailing) {
+                let previewWidth = CompactLyricsPreview.width(pillWidth: width, maximumWidth: model.maximumPillWidth)
+                if previewWidth >= 100, let document = model.compactLyrics(at: now), let track = model.nowPlaying {
+                    TimelineView(.animation(minimumInterval: 0.12)) { context in
+                        let active = document.activeLine(at: track.elapsed(at: max(track.sampled, context.date)))
+                        CompactLyricsPreview(document: document, active: active, accent: mint)
+                    }
+                        .frame(width: previewWidth)
+                        .opacity(model.compactLyricsHovered ? 0.42 : 1)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: model.compactLyricsHovered)
+                        .offset(x: previewWidth + CompactLyricsPreview.gap, y: CompactLyricsPreview.topInset)
+                        .allowsHitTesting(false)
+                }
+            }
             .environment(\.colorScheme, .dark)
+            .environment(\.islandReduceMotion, reduceMotion)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .offset(x: offset)
+            .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.90), value: offset)
     }
 
-    @ViewBuilder private func headerLeading(now: Date) -> some View {
-        if model.hovered && model.dmCheckin == nil {
+    private func widgetRows(_ rows: [IslandModel.Row], now: Date) -> some View {
+        VStack(spacing: 0) {
+            ForEach(rows, id: \.self) { row in self.row(row, now: now).frame(height: model.height(for: row, at: now)) }
+        }
+    }
+
+    @ViewBuilder private func headerLeading(now: Date, navigationVisible: Bool, presentation: IslandModel.Presentation) -> some View {
+        if navigationVisible {
             Color.clear
-        } else if model.hasContent || model.expanded || model.noticeUntil != nil {
+        } else if presentation != .idle {
             left(now: now)
         } else {
             Circle().fill(mint.opacity(0.8)).frame(width: 5, height: 5)
         }
     }
 
-    @ViewBuilder private func headerTrailing(now: Date) -> some View {
-        if model.hovered && model.dmCheckin == nil {
+    @ViewBuilder private func headerTrailing(now: Date, navigationVisible: Bool, presentation: IslandModel.Presentation) -> some View {
+        if navigationVisible {
             if let b = model.battery {
                 HStack(spacing: 4) {
                     Text("\(b.percent)%").monospacedDigit()
@@ -143,11 +225,18 @@ struct IslandView: View {
             } else {
                 Image(systemName: "chevron.up").font(.caption2).foregroundStyle(.secondary)
             }
-        } else if model.hasContent || model.expanded || model.noticeUntil != nil {
+        } else if presentation != .idle {
             right(now: now)
         } else {
             Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold)).foregroundStyle(.white.opacity(0.52))
         }
+    }
+
+    func showsCompactLyrics(at now: Date) -> Bool {
+        model.allowsInterruptions && model.presentation(at: now) == .compact &&
+            model.nowPlaying?.playing == true &&
+            model.visibleSession == nil && model.scrolling(at: now) == nil &&
+            model.showsIntervention(at: now) == nil && model.wingWidth(at: now) >= 42
     }
 
     /// Android: grow to 1.06 in 110 ms, then overshoot back to 1.
@@ -160,23 +249,28 @@ struct IslandView: View {
     // MARK: - Wings
 
     @ViewBuilder private func left(now: Date) -> some View {
-        if model.dmCheckin != nil {
+        if model.allowsInterruptions && model.dmCheckin != nil {
             HStack(spacing: 6) {
                 Circle().fill(purple).frame(width: 7, height: 7)
                 label("Messages")
             }
-        } else if let i = model.showsIntervention(at: now) {
+        } else if model.allowsInterruptions, let i = model.showsIntervention(at: now) {
             // The choice is made in Chrome's overlay (retyping never leaves the browser); this only mirrors it.
             HStack(spacing: 6) {
                 Circle().fill(strictOrange).frame(width: 7, height: 7)
                 label(i.siteName)
             }
-        } else if !model.hovered, let hud = model.hud {
+        } else if let hud = model.presentedHUD(at: now) {
             hudLeft(hud)
         } else if let scroll = model.scrolling(at: now) {
             label(scroll.count(scroll.videos))
         } else if let run = model.agent.latest {
             HStack(spacing: 3) {
+                if let track = model.nowPlaying, track.playing {
+                    Artwork(image: model.artwork, sample: model.previewMode, size: 22, radius: 5)
+                        .help("\(track.title) · \(track.artist)")
+                        .accessibilityLabel("Playing \(track.title) by \(track.artist)")
+                }
                 AgentGlyph(name: run.name)
                 if model.agent.active.count > 1 { label("×\(model.agent.active.count)") }
             }
@@ -199,25 +293,21 @@ struct IslandView: View {
     }
 
     @ViewBuilder private func right(now: Date) -> some View {
-        if let checkin = model.dmCheckin {
+        if model.allowsInterruptions, let checkin = model.dmCheckin {
             label("\(checkin.minutes) min")
-        } else if let i = model.showsIntervention(at: now) {
+        } else if model.allowsInterruptions, let i = model.showsIntervention(at: now) {
             label(i.resetting ? "Resetting…" : "In Chrome").opacity(0.7)
-        } else if !model.hovered, let hud = model.hud {
+        } else if let hud = model.presentedHUD(at: now) {
             hudRight(hud)
         } else if let scroll = model.scrolling(at: now) {
             label(Clock.elapsed(ms: scroll.stretchMs(at: now.epochMs)))
         } else if let run = model.agent.latest {
-            HStack(spacing: 6) {
-                if let track = model.nowPlaying, track.playing {
-                    mediaRight().help("\(track.title) · \(track.artist)").accessibilityLabel("Music playing")
-                }
-                label(Clock.elapsed(ms: Int64(max(0, now.timeIntervalSince(run.started)) * 1000)))
-            }
+            label(Clock.elapsed(ms: Int64(max(0, now.timeIntervalSince(run.started)) * 1000)))
+                .padding(.trailing, showsCompactLyrics(at: now) ? 22 : 0)
         } else if let s = model.visibleSession {
             label(Clock.countdown(ms: s.remainingMs(at: now)))
-        } else if let np = model.nowPlaying, np.playing {
-            mediaRight()
+        } else if model.nowPlaying?.playing == true {
+            mediaRight().padding(.trailing, showsCompactLyrics(at: now) ? 22 : 0)
         } else if !model.study.pending.isEmpty {
             label("\(model.study.pending.count) must-do")
         } else {
@@ -243,7 +333,7 @@ struct IslandView: View {
     }
 
     private func answer(_ command: IslandCommand) {
-        if model.connected { model.send(command) } else { model.dmCheckin = nil }   // --demo
+        if model.connected { model.send(command) }
     }
 
     // MARK: - Rows below the notch
@@ -257,13 +347,8 @@ struct IslandView: View {
                 caption("\(model.scheduled?.name ?? "Session") started")
                 IslandButton(title: "Skip", symbol: "forward.end.fill") { skip() }
             }
-        case .today:
-            if let t = model.today { todayRow(t) }
-        case .controls:
-            controls(now: now)
-        case .tracking:
-            // The counter is opt-in; offer it where its absence is noticed.
-            IslandButton(title: "Count Reels & Shorts", symbol: "plus.circle") { model.send(.enableTracking) }
+        case .focus:
+            FocusPanel(model: model, now: now)
         case .agents:
             ScrollView(.horizontal) {
                 HStack(spacing: 12) {
@@ -278,111 +363,53 @@ struct IslandView: View {
             }
         case .navigation:
             pageMenu()
-        case .media:
-            mediaRow(now: now)
-        case .mediaEmpty:
-            mediaEmptyRow()
+        case .media, .mediaEmpty:
+            homeMediaRow(now: now)
+        case .lyrics:
+            if let track = model.nowPlaying {
+                MusicLyricsView(lyrics: model.musicLyrics, track: track, accent: mint).id(track.key)
+            }
         case .utilities:
-            utilityRow()
+            utilityRow(now: now)
+        case .studyReminder:
+            if let item = model.reminder {
+                VStack(spacing: 6) {
+                    Text(item.title).font(.headline).lineLimit(1)
+                    HStack {
+                        Button("View") { model.study.open(item); model.reminder = nil }
+                        Button("In 15 minutes") { model.reminder = nil; Task { await model.study.reminders.snooze(item) } }
+                        if let title = item.completionTitle {
+                            Button(title) {
+                                model.reminder = nil
+                                Task { await model.study.complete(item) }
+                            }
+                        }
+                    }
+                }
+            }
         case .study:
-            StudyPanel(store: model.study, showsDeadlines: Binding(get: { model.studyShowsDeadlines }, set: { model.studyShowsDeadlines = $0 }))
+            StudyPanel(store: model.study, workspaces: model.workspaces, showsDeadlines: Binding(get: { model.studyShowsDeadlines }, set: { model.studyShowsDeadlines = $0 }))
         case .clipboard:
             ClipboardView(history: model.clipboard)
         case .shelf:
             FileShelfView(store: model.fileShelf)
+        case .workspaces:
+            WorkspaceView(workspaces: model.workspaces, study: model.study, tint: mint)
+        case .workspaceReminder:
+            if let workspace = model.workspaces.dueReminder {
+                WorkspaceReminderView(workspace: workspace, workspaces: model.workspaces, tint: mint)
+            }
         case .sliders:
             slidersRow()
         case .toggles:
             togglesRow()
-        case .next:
-            if let n = model.nextSchedule { caption(Self.nextLine(n, now: now)).lineLimit(1) }
+        case .controlStatistics:
+            controlStatisticsRow()
         }
-    }
-
-    /// Today at a glance as icon + number pairs: focus, caught, went back, short videos.
-    private func todayRow(_ t: IslandSnapshot.Today) -> some View {
-        HStack(spacing: 14) {
-            stat("timer", Clock.minutes(t.focusMinutes), purple)
-            stat("hand.raised.fill", "\(t.attempts)", .white.opacity(0.7))
-            stat("arrow.uturn.backward", "\(t.redirects)", mint)
-            if t.reels != nil || t.shorts != nil { stat("play.rectangle.on.rectangle.fill", "\((t.reels ?? 0) + (t.shorts ?? 0))", .white.opacity(0.7)) }
-        }
-        .help(Self.todayGlance(t))
-    }
-
-    private func stat(_ symbol: String, _ value: String, _ tint: Color) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: symbol).font(.system(size: 10, weight: .semibold)).foregroundStyle(tint)
-            Text(value).font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit()).foregroundStyle(.white.opacity(0.85))
-        }
-    }
-
-    /// "Today · 1h 12m focus · 3 attempts · 2 redirected · 48 reels · 6 shorts" (the phone's today totals).
-    static func todayGlance(_ t: IslandSnapshot.Today) -> String {
-        var parts = ["Today · \(Clock.minutes(t.focusMinutes)) focus",
-                     "\(t.attempts) \(t.attempts == 1 ? "attempt" : "attempts")", "\(t.redirects) redirected"]
-        if let r = t.reels { parts.append("\(r) \(r == 1 ? "reel" : "reels")") }
-        if let s = t.shorts { parts.append("\(s) \(s == 1 ? "short" : "shorts")") }
-        return parts.joined(separator: " · ")
-    }
-
-    static func nextLine(_ n: IslandSnapshot.NextSchedule, now: Date) -> String {
-        let at = Date(ms: n.at)
-        let when = Calendar.current.isDate(at, inSameDayAs: now)
-            ? at.formatted(date: .omitted, time: .shortened)
-            : at.formatted(.dateTime.weekday(.abbreviated).hour().minute())
-        return "Next · \(n.name) · \(when)"
     }
 
     private func skip() {
-        if model.connected { model.send(.skipScheduled) } else { model.clearDemoSession() }   // --demo
-    }
-
-    @ViewBuilder private func controls(now: Date) -> some View {
-        HStack(spacing: 8) {
-            if model.previewMode {
-                if let session = model.session {
-                    caption(session.topic)
-                    Spacer()
-                    caption(Clock.countdown(ms: session.remainingMs(at: now)))
-                    IslandButton(title: "End", symbol: "stop.fill") { model.clearDemoSession() }
-                } else {
-                    caption("Preview a focus session")
-                    Spacer()
-                    IslandButton(title: "Start demo", symbol: "play.fill") { model.demoScheduled() }
-                }
-            } else if let timer = model.localTimer {
-                caption(timer.topic).lineLimit(1)
-                caption(Clock.countdown(ms: timer.remainingMs(at: now)))
-                IslandButton(title: "End timer", symbol: "stop.fill") { model.endLocalTimer() }
-            } else if !model.connected {
-                IslandButton(title: "New Mac timer", symbol: "timer") { model.composeSession() }
-                caption("Chrome offline")
-            } else if let s = model.session {
-                // No pause: once started, a session runs until it ends (extend or end only).
-                if model.canSkip(at: now) {
-                    // Android's "Skip / End" on a scheduled start: allowed in Strict, but only just after it starts.
-                    IslandButton(title: "Skip", symbol: "forward.end.fill") { skip() }
-                }
-                IslandButton(title: "5 min", symbol: "plus") { model.send(.extend) }
-                    .disabled(s.plannedDurationMinutes + 5 > 480)
-                // Strict: the extension opens its popup instead of ending (deliberate friction).
-                IslandButton(title: s.mode == .strict ? "End…" : "End", symbol: "stop.fill") { model.send(.end) }
-                    .help(s.mode == .strict ? "Strict sessions end from Chrome" : "End session")
-            } else {
-                IslandButton(title: "New session", symbol: "plus", prominent: true) { model.composeSession() }
-                if let q = model.quickStart {
-                IslandButton(title: "\(q.topic) · \(Int(q.minutes))m", symbol: "play.fill", prominent: true,
-                             tint: q.mode == .strict ? strictOrange : purple) { model.send(.quickStart) }
-                    .help("Start \(q.topic) · \(Int(q.minutes)) min · \(q.mode == .strict ? "Strict" : "Light")")
-                }
-            }
-            // Statistics + Insights work without Chrome too (Mac screen time).
-            if !model.previewMode {
-                IslandButton(title: "Statistics", symbol: "chart.bar.fill") { model.openStats() }
-            }
-        }
-        .padding(.horizontal, 16)
+        if model.connected { model.send(.skipScheduled) }
     }
 
     private func label(_ text: String) -> some View {
