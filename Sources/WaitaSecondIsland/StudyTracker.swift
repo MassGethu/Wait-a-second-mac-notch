@@ -34,7 +34,7 @@ final class StudyTracker {
     private(set) var origin = UserDefaults.standard.string(forKey: "studyTrackerOrigin") ?? ""
     private let session = URLSession(configuration: .default, delegate: TrackerTransport(), delegateQueue: nil)
 
-    static func day(_ date: Date = Date()) -> String {
+    nonisolated static func day(_ date: Date = Date()) -> String {
         let format = DateFormatter()
         format.locale = Locale(identifier: "en_US_POSIX")
         format.timeZone = TimeZone(identifier: "Asia/Kolkata")
