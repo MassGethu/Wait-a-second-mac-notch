@@ -81,3 +81,11 @@
 - Recorded standalone Study editors and week navigation, plus deadline views and the constrained quick hackathon form. Existing regressions cover deadline filtering, selected-day routing, quick-form fields and legacy-state preservation. The Study panel and app lifecycle wiring remain in the integration backlog.
 - Verification: the isolated proposed snapshot passed 88 native tests (33 app and 55 core); the complete working tree passed 107 (52 app and 55 core). Both signed local bundles built and verified. The sibling Study_Tracker suite passed 30 tests with one database integration test skipped; its production build passed.
 - No authenticated account was used and no live save, notification delivery or visible editor interaction was exercised. Database-backed and disposable-account integration checks remain required.
+
+
+## 2026-12-04 — Clipboard history and floating rail commit batch
+
+- Recorded the chosen-key shortcut registrar, bounded clipboard representations/history, private pasteboard-type exclusions, deletion, opt-in persistent pins, and the replacement clipboard settings/card view.
+- Recorded the floating rail controller, recent-copy trigger, click-through gaps, screen-fitting layout, and explicit paste action. App lifecycle wiring remains in the integration backlog.
+- Verification: the isolated proposed snapshot passed 92 tests (37 app and 55 core); the complete working tree passed 107 (52 app and 55 core). Both signed local bundles built and verified. Regression tests use temporary pasteboards and archives to cover distinct-copy ordering, exported representations, concealed data, pin persistence/history bounds and rail layout.
+- No running app was relaunched and no real clipboard content was used in fixtures. Live shortcut delivery, cross-app paste/drop, screenshot monitoring and event-posting permission remain live checks.
