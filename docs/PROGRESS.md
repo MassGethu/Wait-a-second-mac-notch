@@ -105,3 +105,10 @@
 - Recorded native focus request coordination, confirmation handling, timeout/disconnect messages and protection against duplicate starts. Tests verify local-timer behavior, snapshot confirmation and disconnect handling without invoking Chrome. The focus panel view and browser callback wiring remain in the integration backlog.
 - Recorded workspace capture/search/edit/reminder views, including optional account-scoped Study task links. Workspace-tab and lifecycle wiring remain pending.
 - Verification: the isolated proposed snapshot passed 97 tests (42 app and 55 core); the complete working tree passed 107 (52 app and 55 core). Both signed local bundles built and verified. No live Chrome focus request, tab capture/restore, account operation or visible keyboard interaction was exercised.
+
+
+## 2026-12-04 — Pointer policy and accepted shelf drop commit batch
+
+- Recorded deterministic pointer helpers for body clicks, screen-clamped proximity and recently resized drawer exit delay, with the existing two geometry/timing regression tests. These helpers are not yet wired into the committed controller lifecycle.
+- Recorded shelf drop acceptance changes that keep provider order and navigate to the shelf only after file URLs are received. Removed the earlier app-level tab switch on drag entry; the broader controller interaction changes remain in the backlog.
+- Verification: the isolated proposed snapshot passed 99 tests (44 app and 55 core); the complete working tree passed 107 (52 app and 55 core). Both signed local bundles built and verified. No running app was relaunched, and actual Finder drops and live pointer/keyboard behavior were not exercised.

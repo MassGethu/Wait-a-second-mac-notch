@@ -74,3 +74,8 @@ The committed media-key interceptor now pairs consumed presses/releases, leaves 
 ## Focus coordination and workspace view verification — 4 December 2026
 
 The committed focus draft validates the existing Chrome command shape. Native focus request coordination prevents duplicate starts, waits for a confirming snapshot, clears pending state on disconnect, and retains local Mac timer behavior. Workspace capture/search/edit/reminder views are committed. Focus-panel presentation, workspace-tab/lifecycle wiring and live Chrome checks remain pending. The isolated snapshot passed 97 tests; the complete working tree passed 107. Both signed local bundles verified.
+
+
+## Pointer policy and accepted-drop verification — 4 December 2026
+
+Deterministic pointer policy helpers now distinguish body/header clicks, screen-clamped hover proximity and recently moved drawer exit delays. Their controller integration remains pending. Shelf navigation now waits for received file URLs rather than changing tabs when a drag enters; provider ordering is retained. The isolated snapshot passed 99 tests; the complete working tree passed 107. Both signed local bundles verified. Actual Finder drops and live pointer/keyboard behavior remain unverified in this batch.
