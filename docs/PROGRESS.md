@@ -25,3 +25,11 @@
 - Restored the shared reduced-motion environment key required by the committed shelf view, resolving the previous branch compile error without including the remaining island UI changes.
 - Recorded the sleep-override journal and recovery engine with expiry, reboot, interrupted-start, rollback, failed-restoration, and durable-journal regression tests. Added the India-day Study deadline window and its midnight-boundary regression test.
 - Verification: the isolated proposed snapshot passed 60 tests (7 app and 53 core); the complete working tree passed 107 tests (52 app and 55 core). Both snapshots built signed local bundles. No live power settings, administrator permissions, lid closure, reboot, or account state were changed or verified.
+
+
+## 2026-12-03 — Chrome workspace foundation commit batch
+
+- Recorded the versioned workspace payload model and bounded HTTP(S) tab/group validation, rejecting URL credentials and unsupported schemes.
+- Recorded owner-only local archive persistence and the native request coordinator. Close acknowledgments follow successful durable storage; unreadable archives are preserved, mismatched replies are ignored, and recovery snapshots require opt-in and remain bounded.
+- Existing regression tests use temporary archives and synthetic browser messages to verify permissions, close ordering, corrupt-archive preservation, snapshot retention, and unsafe URL rejection. The isolated proposed snapshot passed 64 tests (11 app and 53 core), and the complete working tree passed 107 tests (52 app and 55 core). Both signed local bundles built and verified.
+- Chrome transport routing, app lifecycle wiring, and workspace views remain for a later integration batch. No live Chrome tabs, account data, or permissions were changed during this verification.

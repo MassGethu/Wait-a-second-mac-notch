@@ -15,7 +15,7 @@ Baseline from the 30 November 2026 working tree, which includes ongoing Study ch
 | 8. Wait a Second | Partial | The real extension owns session state and presets. The island supports session start, countdown, add time, end, combined statistics, and local timer fallback. Island preset editing, resilient local timer persistence, and scope-compatible pause behavior remain. Earlier releases intentionally removed browser session pause. |
 | 9. Study_Tracker | Partial | Native checklist creation, editing, completion, and open-in-calendar use the real versioned account API. The working tree adds read-only planning data and Study reminders. Complete native dates, weekly actions and hackathon CRUD, and verify synchronization against a configured account. |
 | 10. Shorts and Reels | Partial | Existing extension content scripts and worker calculate viewer activity, use native messaging, and provide island counters and statistics. Instagram had a historic live check. Current real Chrome verification, including YouTube Shorts and background/sleep/reload edge cases, remains. |
-| 11. Chrome workspaces | Blocked | The existing extension does not implement tab capture/restore. Its source is readable outside the writable roots. Native storage and supported URL recovery can be developed independently. End-to-end capture, group restore, and close-after-save need browser-side support. |
+| 11. Chrome workspaces | Partial | Native payload validation, durable local storage and request coordination are committed and tested. Browser transport routing and workspace UI remain in the integration backlog; end-to-end browser support is not established by this batch. |
 | 12. Water reminders | Planned | No hydration scheduler or preference controls are present at baseline. |
 
 The Screenshot control opens the separate macOS Screenshot app. Additional app-wide settings, launch at login, and long-running performance checks remain planned.
@@ -24,3 +24,8 @@ The Screenshot control opens the separate macOS Screenshot app. Additional app-w
 ## Incremental verification — 3 December 2026
 
 The committed branch now includes the shared reduced-motion environment key, the deterministic sleep-override recovery engine, and the India-day Study deadline window. The isolated snapshot passed 60 tests and signed bundle verification; the complete working tree passed 107 tests and signed bundle verification. Keep Awake helper installation, administrator approval, lid closure, reboot recovery, and live Study synchronization remain outside this batch. App integrations in the working tree are not all committed yet.
+
+
+## Workspace foundation verification — 3 December 2026
+
+The committed native foundation includes bounded workspace payload validation, owner-only durable archive writes, capture/close acknowledgments, opt-in recovery snapshots, and disconnect/permission states. Its isolated snapshot passed 64 tests and signed bundle verification. The complete working tree passed 107 tests and signed bundle verification. Browser transport routing and workspace UI remain in the uncommitted integration backlog; this batch does not establish end-to-end browser support.
