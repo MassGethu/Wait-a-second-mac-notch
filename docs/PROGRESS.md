@@ -57,3 +57,11 @@
 - Recorded the authorization/installation service and durable-state controller. Existing tests verify installer and AppleScript syntax without execution, repeated-click suppression, app-exit behavior, failed restoration status, and inherited child-process locks using temporary data.
 - Verification: the isolated proposed snapshot passed 78 tests (23 app and 55 core); the complete working tree passed 107 tests (52 app and 55 core). Both signed local bundles built and verified. No helper was installed and no privileged command or power-setting change was executed.
 - Command-centre wiring remains in the integration backlog. Administrator approval, closed-lid operation, force-quit recovery, and reboot recovery remain live checks documented in the recovery guide.
+
+
+## 2026-12-03 — Native shelf drag commit batch
+
+- Recorded file/folder drag-item export with existence checks and original-file safety regression coverage.
+- Recorded the AppKit drag source, preserving normal click handling and requiring movement past a drag threshold. It exports copy-only operations and retains references after success or cancellation.
+- Wired the native source into shelf tiles and the details icon. Recorded only the panel drag-stability changes; other panel interaction and drop-acceptance changes remain in the integration backlog.
+- Verification: the isolated proposed snapshot passed 80 tests (25 app and 55 core); the complete working tree passed 107 tests (52 app and 55 core). Both signed local bundles built and verified. Tests cover temporary file/folder URLs, unavailable originals, click handling and drag threshold. No running app was relaunched and no live Finder drag was performed.
