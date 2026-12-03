@@ -13,7 +13,16 @@ import IOKit.pwr_mgt
 
 /// What's playing: Spotify or Music (AppleScript), or any app where macOS still allows MediaRemote.
 struct NowPlaying: Equatable, Sendable {
-    enum Source: String, Sendable { case spotify = "Spotify", music = "Music", system = "Now Playing" }
+    enum Source: String, Hashable, Sendable { case spotify = "Spotify", music = "Music", system = "Now Playing" }
+    struct TrackKey: Hashable, Sendable {
+        enum Identity: Hashable, Sendable {
+            case playerID(String)
+            case metadata(title: String, artist: String, album: String)
+        }
+
+        let source: Source
+        let identity: Identity
+    }
     var source: Source
     var title: String
     var artist: String
@@ -25,6 +34,13 @@ struct NowPlaying: Equatable, Sendable {
     var sampled: Date
     var trackID: String
     var artworkURL: String?
+
+    var key: TrackKey {
+        let identity: TrackKey.Identity = source == .system || trackID.isEmpty
+            ? .metadata(title: title, artist: artist, album: album)
+            : .playerID(trackID)
+        return TrackKey(source: source, identity: identity)
+    }
 
     func elapsed(at now: Date) -> Double {
         let p = playing ? position + now.timeIntervalSince(sampled) : position
