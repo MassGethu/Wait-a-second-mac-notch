@@ -285,7 +285,7 @@ struct IslandView: View {
         case .utilities:
             utilityRow()
         case .study:
-            StudyPanel(store: model.study)
+            StudyPanel(store: model.study, showsDeadlines: Binding(get: { model.studyShowsDeadlines }, set: { model.studyShowsDeadlines = $0 }))
         case .clipboard:
             ClipboardView(history: model.clipboard)
         case .shelf:

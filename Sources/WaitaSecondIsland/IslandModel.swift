@@ -6,6 +6,7 @@ import Observation
 /// What the island shows. Filled by snapshots from the Chrome extension (or by `--demo`).
 @MainActor @Observable
 final class IslandModel {
+    var studyShowsDeadlines = false
     let study = StudyTracker()
     var session: FocusSnapshot?
     private(set) var localTimer: FocusSnapshot?
