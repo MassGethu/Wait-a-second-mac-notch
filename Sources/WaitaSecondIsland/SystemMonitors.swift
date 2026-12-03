@@ -82,7 +82,7 @@ final class NowPlayingMonitor {
     var onArtwork: (NSImage?) -> Void = { _ in }
     private(set) var current: NowPlaying?
     private var timer: Timer?
-    private var artworkID: String?
+    private var artworkKey: NowPlaying.TrackKey?
     private var polling = false
     private var needsRefresh = false
     private var distributedObservers: [NSObjectProtocol] = []
@@ -177,8 +177,8 @@ final class NowPlayingMonitor {
     private func pollSystem() {
         MediaRemote.nowPlaying { [weak self] np, art in
             guard let self else { return }
-            if np?.trackID != self.artworkID {
-                self.artworkID = np?.trackID
+            if np?.key != self.artworkKey {
+                self.artworkKey = np?.key
                 self.onArtwork(art.flatMap(NSImage.init(data:)))
             }
             self.updateCurrent(np)
@@ -202,20 +202,20 @@ final class NowPlayingMonitor {
 
     private func publish(_ np: NowPlaying) {
         updateCurrent(np)
-        guard np.trackID != artworkID else { return }
-        artworkID = np.trackID
-        let id = np.trackID
+        let key = np.key
+        guard key != artworkKey else { return }
+        artworkKey = key
         onArtwork(nil)
         if let url = np.artworkURL.flatMap(URL.init(string:)) {
             Task { [weak self] in
                 let data = try? await URLSession.shared.data(from: url).0
-                guard let self, self.artworkID == id else { return }
+                guard let self, self.artworkKey == key else { return }
                 self.onArtwork(data.flatMap(NSImage.init(data:)))
             }
         } else if np.source == .music {
             ScriptRunner.shared.data("tell application \"Music\" to get raw data of artwork 1 of current track") { [weak self] data in
                 MainActor.assumeIsolated {
-                    guard let self, self.artworkID == id else { return }
+                    guard let self, self.artworkKey == key else { return }
                     self.onArtwork(data.flatMap(NSImage.init(data:)))
                 }
             }
