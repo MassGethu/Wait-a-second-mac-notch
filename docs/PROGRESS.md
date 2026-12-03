@@ -18,3 +18,10 @@
 ## Milestone 2 · File Shelf
 
 - Added durable pins, file details, open and reveal, and clear actions. Independent QA passed all three targeted tests and round-tripped a native item provider's file URL. Live Finder drag and thumbnail display remain open.
+
+
+## 2026-12-03 — Second incremental commit batch
+
+- Restored the shared reduced-motion environment key required by the committed shelf view, resolving the previous branch compile error without including the remaining island UI changes.
+- Recorded the sleep-override journal and recovery engine with expiry, reboot, interrupted-start, rollback, failed-restoration, and durable-journal regression tests. Added the India-day Study deadline window and its midnight-boundary regression test.
+- Verification: the isolated proposed snapshot passed 60 tests (7 app and 53 core); the complete working tree passed 107 tests (52 app and 55 core). Both snapshots built signed local bundles. No live power settings, administrator permissions, lid closure, reboot, or account state were changed or verified.

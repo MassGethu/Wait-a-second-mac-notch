@@ -19,3 +19,8 @@ Baseline from the 30 November 2026 working tree, which includes ongoing Study ch
 | 12. Water reminders | Planned | No hydration scheduler or preference controls are present at baseline. |
 
 The Screenshot control opens the separate macOS Screenshot app. Additional app-wide settings, launch at login, and long-running performance checks remain planned.
+
+
+## Incremental verification — 3 December 2026
+
+The committed branch now includes the shared reduced-motion environment key, the deterministic sleep-override recovery engine, and the India-day Study deadline window. The isolated snapshot passed 60 tests and signed bundle verification; the complete working tree passed 107 tests and signed bundle verification. Keep Awake helper installation, administrator approval, lid closure, reboot recovery, and live Study synchronization remain outside this batch. App integrations in the working tree are not all committed yet.
