@@ -73,3 +73,11 @@
 - Recorded account-scoped notification reminder scheduling, snooze replacement and repeat-once rules, with deterministic scheduling regression coverage.
 - Recorded same-origin Chrome website routing and legacy hackathon payload construction. Tests use synthetic accounts and verify origin/port/credential rejection, version and capability denial, duplicate IDs, and preservation of unknown account state.
 - Verification: the isolated proposed snapshot passed 86 tests (31 app and 55 core); the complete working tree passed 107 tests (52 app and 55 core). Both signed local bundles built and verified. No authenticated endpoint, live notification permission/delivery, or browser navigation was exercised. API, lifecycle and UI wiring remain for a later batch.
+
+
+## 2026-12-03 — Study API and editor commit batch
+
+- Recorded versioned planning reads, capability-gated writes, legacy hackathon add compatibility, account-state clearing and offline/save confirmation behavior in the native client. Checked request fields against the sibling server endpoints without accessing live accounts.
+- Recorded standalone Study editors and week navigation, plus deadline views and the constrained quick hackathon form. Existing regressions cover deadline filtering, selected-day routing, quick-form fields and legacy-state preservation. The Study panel and app lifecycle wiring remain in the integration backlog.
+- Verification: the isolated proposed snapshot passed 88 native tests (33 app and 55 core); the complete working tree passed 107 (52 app and 55 core). Both signed local bundles built and verified. The sibling Study_Tracker suite passed 30 tests with one database integration test skipped; its production build passed.
+- No authenticated account was used and no live save, notification delivery or visible editor interaction was exercised. Database-backed and disposable-account integration checks remain required.
