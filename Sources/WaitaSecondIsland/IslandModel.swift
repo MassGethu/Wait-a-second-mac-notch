@@ -13,6 +13,51 @@ final class IslandModel {
     private var timerExpiry: Task<Void, Never>?
     var visibleSession: FocusSnapshot? { session ?? localTimer }
 
+    var requestBrowserFocus: (FocusDraft) -> Void = { _ in }
+    private(set) var focusRequestPending = false
+    private(set) var focusRequestMessage: String?
+    private var focusRequestTimeout: Task<Void, Never>?
+
+    func startFocus(_ draft: FocusDraft) {
+        guard draft.isValid, focusPanelSession(at: .now) == nil, !focusRequestPending else { return }
+        if connected {
+            awaitBrowserFocus { requestBrowserFocus(draft) }
+        } else {
+            focusRequestMessage = nil
+            session = nil // An expired Chrome snapshot can outlive the connection.
+            startLocalTimer(topic: draft.cleanTopic, minutes: draft.minutes)
+        }
+    }
+
+    func focusPanelSession(at now: Date) -> FocusSnapshot? {
+        if let session, connected || session.remainingMs(at: now) > 0 { return session }
+        return localTimer
+    }
+
+    func startQuickFocus() {
+        guard quickStart != nil else { return }
+        awaitBrowserFocus { send(.quickStart) }
+    }
+
+    private func awaitBrowserFocus(_ request: () -> Void) {
+        guard connected, visibleSession == nil, !focusRequestPending else { return }
+        focusRequestPending = true
+        focusRequestMessage = nil
+        focusRequestTimeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled else { return }
+            self?.finishFocusRequest(message: "Chrome hasn’t confirmed the start. Check the extension before retrying.")
+        }
+        request()
+    }
+
+    private func finishFocusRequest(message: String? = nil) {
+        focusRequestTimeout?.cancel()
+        focusRequestTimeout = nil
+        focusRequestPending = false
+        focusRequestMessage = message
+    }
+
     func startLocalTimer(topic: String, minutes: Int) {
         guard session == nil, (1...480).contains(minutes) else { return }
         timerExpiry?.cancel()
@@ -46,7 +91,11 @@ final class IslandModel {
     /// While set, the "started by schedule" notice opens the island on its own.
     private(set) var noticeUntil: Date?
     /// The native-messaging host is connected (Chrome is running with the extension).
-    var connected = false
+    var connected = false {
+        didSet {
+            if !connected && focusRequestPending { finishFocusRequest(message: "Chrome disconnected. You can start a Mac timer.") }
+        }
+    }
 
     /// Briefly true after each "+1": the island expands to show today's total.
     var expanded = false
@@ -238,7 +287,10 @@ final class IslandModel {
     // MARK: Snapshots
 
     func apply(_ snapshot: IslandSnapshot) {
-        if snapshot.session != nil { endLocalTimer() }
+        if snapshot.session != nil {
+            finishFocusRequest()
+            endLocalTimer()
+        }
         session = snapshot.session
         quickStart = snapshot.quickStart
         quietUntil = snapshot.quietUntil

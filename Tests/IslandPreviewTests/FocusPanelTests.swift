@@ -15,3 +15,48 @@ import Testing
         #expect(FocusDraft(topic: topic, minutes: minutes, mode: .light).browserCommand == nil)
     }
 }
+
+@MainActor
+@Test func focusStartKeepsMacTimerLocalAndDoesNotReplaceRunningTimer() {
+    let model = IslandModel()
+    var requestedBrowser = false
+    model.requestBrowserFocus = { _ in requestedBrowser = true }
+    model.startFocus(.init(topic: "Read", minutes: 15, mode: .strict))
+    #expect(model.localTimer?.topic == "Read")
+    #expect(model.localTimer?.mode == .light)
+    model.startFocus(.init(topic: "A different goal", minutes: 50, mode: .light))
+    #expect(model.localTimer?.topic == "Read")
+    #expect(!requestedBrowser)
+    model.endLocalTimer()
+    #expect(model.visibleSession == nil)
+}
+
+@MainActor
+@Test func browserFocusWaitsForConfirmationAndHandlesDisconnect() throws {
+    let model = IslandModel()
+    model.connected = true
+    var requests = 0
+    model.requestBrowserFocus = { _ in requests += 1 }
+    let draft = FocusDraft(topic: "Review", minutes: 25, mode: .strict)
+    model.startFocus(draft)
+    model.startFocus(draft)
+    #expect(requests == 1)
+    #expect(model.focusRequestPending)
+    #expect(model.visibleSession == nil)
+    let snapshot = try #require(IslandSnapshot.decode(Data("""
+        {"v":1,"type":"SNAPSHOT","sentAt":1000,
+        "session":{"topic":"Review","mode":"STRICT","startTimestamp":1000,"plannedDurationMinutes":25,"accumulatedPausedTime":0}}
+        """.utf8)))
+    model.apply(snapshot)
+    #expect(!model.focusRequestPending)
+    #expect(model.visibleSession?.mode == .strict)
+    model.connected = false
+    model.startFocus(.init(topic: "Mac-only", minutes: 15, mode: .light))
+    #expect(model.localTimer?.topic == "Mac-only")
+    model.endLocalTimer()
+    model.connected = true
+    model.startFocus(draft)
+    model.connected = false
+    #expect(!model.focusRequestPending)
+    #expect(model.focusRequestMessage != nil)
+}
