@@ -8,6 +8,7 @@ final class FileShelfStore {
     private(set) var message: String?
     private var pins: [Pin] = []
     var targeted = false
+    var isDragging = false
     @ObservationIgnored let thumbnails = NSCache<NSURL, NSImage>()
     private let storageURL: URL
 
@@ -117,6 +118,14 @@ final class FileShelfStore {
     func reveal(_ url: URL) {
         guard isAvailable(url) else { return }
         NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    func draggingItem(for url: URL) -> NSDraggingItem? {
+        guard url.isFileURL, isAvailable(url) else { return nil }
+        let item = NSDraggingItem(pasteboardWriter: url as NSURL)
+        item.setDraggingFrame(NSRect(x: 0, y: 0, width: 48, height: 48),
+                              contents: NSWorkspace.shared.icon(forFile: url.path))
+        return item
     }
 
     func dragProvider(for url: URL) -> NSItemProvider {

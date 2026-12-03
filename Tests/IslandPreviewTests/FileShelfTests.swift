@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import Testing
 @testable import WaitaSecondIsland
 
@@ -72,4 +73,31 @@ import Testing
     reopened.remove(pin)
     #expect(reopened.urls.isEmpty)
     #expect(FileShelfStore(storageURL: storageURL).urls.isEmpty)
+}
+
+
+@MainActor @Test func shelfDragExportsOriginalFileAndFolderURLsWithoutMovingThem() throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(path: "a file #1.txt")
+    let folder = directory.appending(path: "A Folder", directoryHint: .isDirectory)
+    try Data("original".utf8).write(to: file)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    let store = FileShelfStore(storageURL: directory.appending(path: "pins.json"))
+    store.add([file, folder])
+    for url in [file, folder] {
+        let item = try #require(store.draggingItem(for: url))
+        let writer = try #require(item.item as? NSURL)
+        #expect(writer.isFileURL)
+        #expect(writer.absoluteString == (url as NSURL).absoluteString)
+        #expect(item.draggingFrame.size == NSSize(width: 48, height: 48))
+    }
+    #expect(store.urls.count == 2)
+    #expect(try Data(contentsOf: file) == Data("original".utf8))
+    #expect(FileManager.default.fileExists(atPath: folder.path))
+    try FileManager.default.removeItem(at: file)
+    #expect(store.draggingItem(for: file) == nil)
+    #expect(store.message != nil)
+    #expect(store.draggingItem(for: URL(string: "https://example.test")!) == nil)
 }
