@@ -4,19 +4,17 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 extension View {
-    /// Attach to the visible island so Finder can open the shelf even while it is collapsed.
-    func fileShelfDropTarget(store: FileShelfStore, onEnter: @escaping () -> Void) -> some View {
-        onDrop(of: [.fileURL], delegate: FileShelfDrop(store: store, onEnter: onEnter))
+    func fileShelfDropTarget(store: FileShelfStore, onAccepted: @escaping () -> Void) -> some View {
+        onDrop(of: [.fileURL], delegate: FileShelfDrop(store: store, onAccepted: onAccepted))
     }
 }
 
 private struct FileShelfDrop: DropDelegate {
     let store: FileShelfStore
-    let onEnter: () -> Void
+    let onAccepted: () -> Void
 
     func dropEntered(info: DropInfo) {
         store.targeted = true
-        onEnter()
     }
 
     func dropExited(info: DropInfo) { store.targeted = false }
@@ -29,7 +27,7 @@ private struct FileShelfDrop: DropDelegate {
         guard !providers.isEmpty else { return false }
 
         // Start loading each representation during the drop. Providers can finish out of order.
-        let pending = PendingShelfDrop(count: providers.count, store: store)
+        let pending = PendingShelfDrop(count: providers.count, store: store, onAccepted: onAccepted)
         for (index, provider) in providers.enumerated() {
             _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, _ in
                 let url = data.flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
@@ -45,17 +43,23 @@ private struct FileShelfDrop: DropDelegate {
     private var ordered: [URL?]
     private var remaining: Int
     private let store: FileShelfStore
+    private let onAccepted: () -> Void
 
-    init(count: Int, store: FileShelfStore) {
+    init(count: Int, store: FileShelfStore, onAccepted: @escaping () -> Void) {
         ordered = Array(repeating: nil, count: count)
         remaining = count
         self.store = store
+        self.onAccepted = onAccepted
     }
 
     func receive(_ url: URL?, at index: Int) {
         ordered[index] = url
         remaining -= 1
-        if remaining == 0 { store.acceptDrop(ordered.compactMap { $0 }, providerCount: ordered.count) }
+        if remaining == 0 {
+            let urls = ordered.compactMap { $0 }.filter(\.isFileURL)
+            store.acceptDrop(urls, providerCount: ordered.count)
+            if !urls.isEmpty { onAccepted() }
+        }
     }
 }
 

@@ -45,7 +45,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let controller = IslandPanelController(model: model)
         model.toggleIsland = { [weak controller] in controller?.toggleFromHeader() }
-        controller.onFileDragEntered = { [weak model] in model?.tab = .shelf }
         island = controller
         // Debug: open the hover panel on a tab without the pointer, e.g. `--hover Controls`.
         if let i = CommandLine.arguments.firstIndex(of: "--hover"), i + 1 < CommandLine.arguments.count,
