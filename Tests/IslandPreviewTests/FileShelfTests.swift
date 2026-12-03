@@ -101,3 +101,25 @@ import Testing
     #expect(store.message != nil)
     #expect(store.draggingItem(for: URL(string: "https://example.test")!) == nil)
 }
+
+@MainActor @Test func shelfNativeDragSourcePreservesClickAndUsesDragThreshold() throws {
+    let view = FileShelfDragView(frame: NSRect(x: 0, y: 0, width: 82, height: 63))
+    var clicks = 0
+    var requests = 0
+    view.onClick = { clicks += 1 }
+    view.makeItem = { requests += 1; return nil }
+    func event(_ type: NSEvent.EventType, x: CGFloat) throws -> NSEvent {
+        try #require(NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: 20),
+            modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: 1))
+    }
+    view.mouseDown(with: try event(.leftMouseDown, x: 10))
+    view.mouseDragged(with: try event(.leftMouseDragged, x: 12))
+    #expect(requests == 0)
+    view.mouseUp(with: try event(.leftMouseUp, x: 12))
+    #expect(clicks == 1)
+    view.mouseDown(with: try event(.leftMouseDown, x: 10))
+    view.mouseDragged(with: try event(.leftMouseDragged, x: 20))
+    #expect(requests == 1)
+    #expect(view.acceptsFirstMouse(for: nil))
+}
