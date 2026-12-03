@@ -97,3 +97,11 @@
 - Recorded source-aware playback artwork identity to reject stale artwork and distinguish player sources.
 - Connected the Study panel to its committed planning/calendar/week/deadline/hackathon views and retained deadline-disclosure state in the island model. Optional workspace links and broader island/lifecycle wiring remain in the integration backlog.
 - Verification: the isolated proposed snapshot passed 94 tests (39 app and 55 core); the complete working tree passed 107 (52 app and 55 core). Both signed local bundles built and verified. Actual hardware keys/routes, authorization changes, live players and authenticated Study interactions were not exercised.
+
+
+## 2026-12-04 — Focus coordination and workspace views commit batch
+
+- Recorded the validated focus draft and existing versioned START_SESSION command payload, with topic/duration/mode regression coverage.
+- Recorded native focus request coordination, confirmation handling, timeout/disconnect messages and protection against duplicate starts. Tests verify local-timer behavior, snapshot confirmation and disconnect handling without invoking Chrome. The focus panel view and browser callback wiring remain in the integration backlog.
+- Recorded workspace capture/search/edit/reminder views, including optional account-scoped Study task links. Workspace-tab and lifecycle wiring remain pending.
+- Verification: the isolated proposed snapshot passed 97 tests (42 app and 55 core); the complete working tree passed 107 (52 app and 55 core). Both signed local bundles built and verified. No live Chrome focus request, tab capture/restore, account operation or visible keyboard interaction was exercised.
