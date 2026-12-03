@@ -53,6 +53,24 @@ import Testing
     #expect(StudyReminders.schedule([], lead: 15, rules: rules, now: now).isEmpty)
 }
 
+@Test func studyDeadlineListExcludesPastDailyTasksCompletedItemsAndWeekAnchors() throws {
+    let now = try #require(AgendaItem.date("2026-12-02", time: "16:00"))
+    let tasks = [
+        StudyTask(id: "past", text: "Past day", date: "2026-12-01", done: false, time: nil, type: "must"),
+        StudyTask(id: "today", text: "Today", date: "2026-12-02", done: false, time: "09:00", type: "must"),
+        StudyTask(id: "done", text: "Finished", date: "2026-12-02", done: true, time: nil, type: "must")
+    ]
+    let state: [String: Any] = [
+        "hackathons": [["id": "event", "name": "Build", "status": "Registration Pending",
+                        "registrationDeadline": "2026-12-02", "deadline": "2026-12-03"]],
+        "weeklyTasks": [["id": "week", "text": "Weekly goal", "weekStart": "2026-12-02"]]
+    ]
+    let entries = tasks.compactMap(AgendaItem.task) + AgendaItem.project(state, today: "2026-12-02")
+    let deadlines = AgendaItem.approachingDeadlines(entries + entries, now: now)
+    #expect(deadlines.map(\.id) == ["Registration-event", "must-today", "Submission-event"])
+    #expect(deadlines.map { $0.deadlineLabel(now: now) } == ["Today", "Today", "Tomorrow"])
+}
+
 @MainActor @Test func studyWebsiteRoutesStayOnConfiguredOriginAndPreserveSelectedDay() throws {
     let route = StudyWebsite.calendarRoute(day: "2026-12-03", taskID: "temporary & task")
     let url = try #require(StudyWebsite.url(origin: "https://tracker.example", route: route))
@@ -64,6 +82,16 @@ import Testing
     #expect(StudyWebsite.url(origin: "https://tracker.example", route: "https://tracker.example:444/calendar") == nil)
     #expect(StudyWebsite.url(origin: "https://tracker.example", route: "https://user@tracker.example/calendar") == nil)
     #expect(StudyWebsite.url(origin: "http://localhost:3000", route: "/") != nil)
+}
+
+@Test func studyQuickHackathonOnlyWritesTheRequestedFields() throws {
+    let due = try #require(AgendaItem.date("2026-12-03", time: "23:59"))
+    let fields = try #require(StudyHackathonDraft.fields(name: " Build ", website: " https://event.example ", registration: due))
+    #expect(fields == ["name": "Build", "url": "https://event.example", "status": "Registration Pending",
+                       "registrationDeadline": "2026-12-03T18:29:00Z"])
+    #expect(StudyHackathonDraft.fields(name: "", website: "https://event.example", registration: due) == nil)
+    #expect(StudyHackathonDraft.fields(name: "Build", website: "file:///tmp/event", registration: due) == nil)
+    #expect(StudyHackathonDraft.fields(name: "Build", website: "https://user:secret@event.example", registration: due) == nil)
 }
 
 @Test func legacyHackathonAddPreservesUnknownStateAndRejectsConflictsOrCapabilityDenial() throws {
