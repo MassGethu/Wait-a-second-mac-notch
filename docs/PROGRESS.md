@@ -89,3 +89,11 @@
 - Recorded the floating rail controller, recent-copy trigger, click-through gaps, screen-fitting layout, and explicit paste action. App lifecycle wiring remains in the integration backlog.
 - Verification: the isolated proposed snapshot passed 92 tests (37 app and 55 core); the complete working tree passed 107 (52 app and 55 core). Both signed local bundles built and verified. Regression tests use temporary pasteboards and archives to cover distinct-copy ordering, exported representations, concealed data, pin persistence/history bounds and rail layout.
 - No running app was relaunched and no real clipboard content was used in fixtures. Live shortcut delivery, cross-app paste/drop, screenshot monitoring and event-posting permission remain live checks.
+
+
+## 2026-12-04 — Media key handling and Study panel commit batch
+
+- Recorded media-key press/release pairing, modified-input and unsupported-route fallback, bounded permission retries and event-tap cleanup. Existing deterministic regressions verify release pairing and interrupted/repeated presses without installing an event tap.
+- Recorded source-aware playback artwork identity to reject stale artwork and distinguish player sources.
+- Connected the Study panel to its committed planning/calendar/week/deadline/hackathon views and retained deadline-disclosure state in the island model. Optional workspace links and broader island/lifecycle wiring remain in the integration backlog.
+- Verification: the isolated proposed snapshot passed 94 tests (39 app and 55 core); the complete working tree passed 107 (52 app and 55 core). Both signed local bundles built and verified. Actual hardware keys/routes, authorization changes, live players and authenticated Study interactions were not exercised.
