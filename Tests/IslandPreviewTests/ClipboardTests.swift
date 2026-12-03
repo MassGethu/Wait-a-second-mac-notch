@@ -58,6 +58,30 @@ private let pasteboardAvailable = ConditionTrait.enabled("Requires the AppKit pa
     #expect(clipboard.recentPasteboardEntries.map(\.payload) == [.text("Fresh")])
 }
 
+@Test func floatingClipboardLaysOutBesideIslandWithClickThroughGaps() throws {
+    let screen = CGRect(x: 0, y: 0, width: 1470, height: 956)
+    let island = CGRect(x: 350, y: 710, width: 748, height: 246)
+    let layout = try #require(ClipboardRailLayout(screen: screen, visible: screen, notchHeight: 32, island: island, itemCount: 4))
+    #expect(layout.count == 3)
+    #expect(layout.frame.minX > island.maxX)
+    #expect(layout.frame.maxX == screen.maxX - 8)
+    let expandedIsland = CGRect(x: 350, y: 710, width: 920, height: 246)
+    let below = try #require(ClipboardRailLayout(screen: screen, visible: screen, notchHeight: 32, island: expandedIsland, itemCount: 4))
+    #expect(below.frame.maxX == screen.maxX - 8)
+    #expect(below.frame.maxY < expandedIsland.minY)
+
+    let shortScreen = CGRect(x: 0, y: 0, width: 900, height: 500)
+    let tallIsland = CGRect(x: 60, y: 100, width: 820, height: 400)
+    let clamped = try #require(ClipboardRailLayout(screen: shortScreen, visible: shortScreen, notchHeight: 32, island: tallIsland, itemCount: 4))
+    #expect(clamped.frame.maxX == shortScreen.maxX - 8)
+    #expect(shortScreen.contains(clamped.frame))
+    #expect(layout.frame.maxY < screen.maxY - 32)
+    #expect(!layout.acceptsMouse(at: CGPoint(x: layout.frame.midX, y: layout.frame.minY + 1)))
+    #expect(layout.acceptsMouse(at: CGPoint(x: layout.frame.minX + 15, y: layout.frame.minY + 60)))
+    #expect(!layout.acceptsMouse(at: CGPoint(x: layout.frame.minX + layout.cardWidth + 11,
+                                           y: layout.frame.minY + 60)))
+}
+
 @MainActor
 @Test(pasteboardAvailable) func clipboardCapturesRealRepresentationsButSkipsPrivateItems() throws {
     let board = NSPasteboard.withUniqueName()
