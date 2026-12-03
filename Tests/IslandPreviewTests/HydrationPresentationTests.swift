@@ -3,6 +3,18 @@ import IslandCore
 import Testing
 @testable import WaitaSecondIsland
 
+@MainActor @Test func hydrationNoticeIsCenteredUnderThePhysicalNotch() {
+    let screen = CGRect(x: 1_470, y: 30, width: 1_320, height: 860)
+    let geometry = NotchGeometry(frame: screen, safeAreaTop: 34,
+                                 leftArea: CGRect(x: 1_470, y: 856, width: 510, height: 34),
+                                 rightArea: CGRect(x: 2_150, y: 856, width: 640, height: 34))
+    let notice = HydrationOverlayController.noticeFrame(geometry: geometry, screenFrame: screen)
+    #expect(notice.midX == geometry.notch.midX)
+    #expect(notice.midX != screen.midX)
+    #expect(notice.maxY == geometry.notch.minY - 3)
+    #expect(screen.contains(notice))
+}
+
 @MainActor @Test func hydrationMigratesOldDisabledScheduleAndKeepsItsHistory() throws {
     let suite = "island.hydration.test.\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: suite))
