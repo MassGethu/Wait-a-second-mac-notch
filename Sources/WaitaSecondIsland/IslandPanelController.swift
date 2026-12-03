@@ -222,3 +222,19 @@ final class IslandPanelController {
         leaveTask = nil
     }
 }
+
+enum IslandPointerPolicy {
+    static func isBodyClick(at point: CGPoint, in rect: CGRect, headerHeight: CGFloat) -> Bool {
+        NotchGeometry.containsCursor(point, in: rect) && point.y < rect.maxY - headerHeight
+    }
+
+    static func isNear(_ point: CGPoint, rect: CGRect, screen: CGRect) -> Bool {
+        !rect.isEmpty && NotchGeometry.containsCursor(point, in: rect.insetBy(dx: -6, dy: -6).intersection(screen))
+    }
+
+    static func exitDelay(at point: CGPoint, previousRect: CGRect?, screen: CGRect,
+                          resizedAt: Date, now: Date) -> TimeInterval {
+        guard let previousRect, isNear(point, rect: previousRect, screen: screen) else { return 0.25 }
+        return max(0.25, 0.42 - now.timeIntervalSince(resizedAt))
+    }
+}
